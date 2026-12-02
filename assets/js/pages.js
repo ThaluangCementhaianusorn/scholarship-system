@@ -804,15 +804,8 @@ export const qrEnter = {
     enterWith(el, () => store.loginQr(id, sig.toLowerCase()));
   },
 };
-export const sso = {
-  title: 'เข้าสู่ระบบด้วยบัญชีคนดีศรีท่าหลวง', live: false,
-  render: () => enterCard('กำลังเข้าสู่ระบบ...', `<div class="spinner"></div><p class="muted">ใช้บัญชีระบบคนดีศรีท่าหลวงในเครื่องนี้</p>`),
-  mount(el) {
-    if (store.isStudent) { location.replace('#/my'); return; }
-    if (!store.tldeeAccount()) { location.replace('#/login'); return; }
-    enterWith(el, () => store.loginTldee());
-  },
-};
+// ลิงก์เดิม #/sso → หน้าเข้าสู่ระบบ (แต่ละระบบเข้าสู่ระบบแยกกัน)
+export const sso = { title: 'เข้าสู่ระบบ', live: false, render: () => '', mount() { location.replace('#/login'); } };
 
 // ======================= ACCOUNT =======================
 export const account = {
