@@ -734,9 +734,19 @@ function setup_(b) {
 }
 
 // ---------------- เชื่อมกับระบบคนดีศรีท่าหลวง (TLDee) ----------------
-function tldee_(c, payload) {
+function tldeeReq_(c, payload) {
   if (!c.tldee) fail_('ยังไม่ได้เชื่อมต่อระบบคนดีศรีท่าหลวง', 503);
-  const res = UrlFetchApp.fetch(c.tldee, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify(payload), muteHttpExceptions: true, followRedirects: true });
+  return { url: c.tldee, method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify(payload), muteHttpExceptions: true, followRedirects: true };
+}
+// ดึงข้อมูลจาก TLDee และฐานข้อมูลทุนพร้อมกัน (เร็วขึ้น)
+function tldeeAndDb_(c, payload) {
+  const res = UrlFetchApp.fetchAll([tldeeReq_(c, payload), { url: url_(c, c.repo, DB_PATH) + '?ref=' + BRANCH, headers: headers_(c, 'application/vnd.github.raw+json'), muteHttpExceptions: true }]);
+  const t = tldeeParse_(res[0]);
+  if (res[1].getResponseCode() !== 200) fail_('อ่านข้อมูลจาก GitHub ไม่สำเร็จ (' + res[1].getResponseCode() + ')', 500);
+  return { t: t, db: ensureShape(JSON.parse(res[1].getContentText('UTF-8'))) };
+}
+function tldee_(c, payload) { return tldeeParse_(UrlFetchApp.fetch(c.tldee, tldeeReq_(c, payload))); }
+function tldeeParse_(res) {
   let j;
   try { j = JSON.parse(res.getContentText()); } catch (e) { fail_('เชื่อมต่อระบบคนดีศรีท่าหลวงไม่สำเร็จ กรุณาลองใหม่', 502); }
   if (!j.ok) fail_(j.error || 'ตรวจสอบบัญชีไม่สำเร็จ', 401);
@@ -755,12 +765,12 @@ function deptOf_(db, name) {
   return hit ? hit.id : '';
 }
 // ผูกบัญชีนักศึกษาจากข้อมูลระบบคนดีศรีท่าหลวง (สร้างบัญชีใหม่ถ้ายังไม่มี / เติมข้อมูลที่ว่าง)
-function linkStudent_(c, tu) {
+function linkStudent_(c, tu, db0) {
   if (!tu || tu.role !== 'student') fail_('บัญชีนี้ไม่ใช่บัญชีนักเรียน นักศึกษา', 403);
   if (tu.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
   const sid = String(tu.id || '').trim();
   if (!/^[0-9A-Za-z\-_.]{2,20}$/.test(sid)) fail_('รหัสนักศึกษาไม่ถูกต้อง', 400);
-  let db = readDb_(c).db;
+  let db = db0 || readDb_(c).db;
   const lv = levelOf_(tu.level);
   const dep = deptOf_(db, tu.dept);
   let u = db.users.find(function (x) { return x.username === sid; });
@@ -789,8 +799,15 @@ function qrLogin_(c, b) {
   const id = String(b.id || '').trim();
   const sig = String(b.sig || '').trim().toLowerCase();
   if (!/^[0-9A-Za-z\-_.]{2,20}$/.test(id) || !/^[0-9a-f]{12}$/.test(sig)) fail_('QR Code ไม่ถูกต้อง', 401);
-  const t = tldee_(c, { action: 'qrLogin', id: id, sig: sig });
-  const r = linkStudent_(c, t.user);
+  // บัตรที่ตรวจผ่านแล้วจำไว้ 6 ชั่วโมง → สแกนครั้งถัดไปไม่ต้องรอเซิร์ฟเวอร์ TLDee (เร็วขึ้นมาก)
+  const cache = CacheService.getScriptCache();
+  const key = 'qr_' + sha256hex_(id.toLowerCase() + '|' + sig).slice(0, 40);
+  const hit = cache.get(key);
+  if (hit) return linkStudent_(c, JSON.parse(hit), null);
+  const x = tldeeAndDb_(c, { action: 'qrLogin', id: id, sig: sig });
+  const t = x.t;
+  const r = linkStudent_(c, t.user, x.db);
+  cache.put(key, JSON.stringify(t.user), 21600);
   r.tldee = { token: t.token, user: t.user };
   return r;
 }
@@ -798,8 +815,9 @@ function qrLogin_(c, b) {
 function tldeeLogin_(c, b) {
   const token = String(b.token || '').trim();
   if (!token || token.length > 300) fail_('กรุณาเข้าสู่ระบบคนดีศรีท่าหลวงก่อน', 401);
-  const me = tldee_(c, { action: 'me', token: token });
-  const r = linkStudent_(c, me);
+  const x = tldeeAndDb_(c, { action: 'me', token: token });
+  const me = x.t;
+  const r = linkStudent_(c, me, x.db);
   r.tldee = { token: token, user: me };
   return r;
 }
