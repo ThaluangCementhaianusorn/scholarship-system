@@ -113,14 +113,13 @@ function studentLoginBox() {
 function mountStudentLogin(el, go) {
   const busy = (b, on, html) => { b.disabled = on; if (html) b.innerHTML = html; };
   const qb = $('#qrLoginBtn', el);
-  const qbHtml = qb?.innerHTML;
   qb?.addEventListener('click', async () => {
     const text = await scanQr();
     if (!text) return;
     const q = parseStudentQr(text);
     if (!q) return toast('QR Code นี้ไม่ใช่บัตรนักศึกษา / บัตรระบบคนดีศรีท่าหลวง', 'warning');
-    busy(qb, true, `${icon('refresh', 'spin')} กำลังตรวจสอบ QR Code...`);
-    try { await store.loginQr(q.id, q.sig); toast(`ยินดีต้อนรับ ${store.user.name}`); go(); } catch (e) { toast(e.message, 'critical'); busy(qb, false, qbHtml); }
+    // ปิดหน้าต่างสแกนแล้ว → ไปหน้า "กำลังเข้าสู่ระบบ" เต็มจอ → หน้าข้อมูลนักศึกษา (ทุนของฉัน)
+    location.hash = `#/q/${encodeURIComponent(q.id)}/${q.sig}`;
   });
   const tb = $('#tldeeLoginBtn', el);
   const tbHtml = tb?.innerHTML;
