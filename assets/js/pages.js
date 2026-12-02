@@ -487,8 +487,8 @@ const last = { submitted: null };
 function prefillFromUser() {
   const u = store.user;
   if (!u || u.role !== 'student') return { prefix: 'นาย' };
-  const m = String(u.name || '').match(/^(นาย|นางสาว|นาง)?\s*(\S+)\s*(.*)$/) || [];
-  return { prefix: m[1] || 'นาย', firstName: m[2] || '', lastName: m[3] || '', studentId: u.username, level: u.level, classYear: u.classYear, departmentId: u.departmentId, phone: u.phone, email: u.email };
+  const m = String(u.name || '').match(/^(นางสาว|นาง|นาย|น\.ส\.)?\s*(\S+)\s*(.*)$/) || [];
+  return { prefix: m[1] === 'น.ส.' ? 'นางสาว' : m[1] || 'นาย', firstName: m[2] || '', lastName: m[3] || '', studentId: u.username, level: u.level, classYear: u.classYear, departmentId: u.departmentId, phone: u.phone, email: u.email };
 }
 
 export const apply = {
@@ -702,15 +702,97 @@ export const track = {
   },
 };
 
+// ======================= นักศึกษา: ทุนของฉัน =======================
+const MEDAL_TH = { bronze: 'เหรียญทองแดง', silver: 'เหรียญเงิน', gold: 'เหรียญทอง' };
+let tldeeCache = null; // { id, data, at }
+
 export const my = {
-  title: 'ใบสมัครของฉัน', live: true, student: true,
+  title: 'ทุนของฉัน', live: true, student: true,
   render(v) {
+    const u = store.user || {};
     const mine = store.mine || [];
-    return `<header class="page-head"><div><h1>ใบสมัครของฉัน</h1><p>${esc(store.user?.name)} · รหัส ${esc(store.user?.username)}</p></div><a class="btn primary" href="#/scholarships">${icon('plus')} สมัครทุนใหม่</a></header>
+    const awards = [...(store.awards || [])].sort((a, b) => String(b.year).localeCompare(String(a.year)) || (b.amount || 0) - (a.amount || 0));
+    const total = awards.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const pending = mine.filter((a) => !['approved', 'rejected'].includes(a.status)).length;
+    const applied = new Set(mine.filter((a) => a.status !== 'rejected').map((a) => a.scholarshipId));
+    const open = v.scholarships.filter((s) => isOpen(s));
+    const dept = deptName(v, u.departmentId);
+    const initial = String(u.name || '?').replace(/^(นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.)\s*/, '').charAt(0);
+    const byYear = awards.reduce((m, r) => ((m[r.year] = m[r.year] || []).push(r), m), {});
+    return `<section class="me-hero card">
+      <div class="me-avatar" aria-hidden="true">${esc(initial)}</div>
+      <div class="me-id"><span class="eyebrow">${icon('graduation')} นักเรียน นักศึกษา</span><h1>${esc(u.name)}</h1>
+        <p>รหัส <b>${esc(u.username)}</b>${u.level ? ` · ${esc(u.level)}${u.classYear ? ` ปีที่ ${esc(u.classYear)}` : ''}` : ''}${u.departmentId ? ` · ${esc(dept)}` : ''}</p></div>
+      <div class="me-tldee" id="tldeeBox"><div class="skeleton"></div></div>
+    </section>
+    <section class="me-kpis">
+      <div class="me-kpi"><span>${icon('award')} ทุนที่ได้รับ</span><b>${num(awards.length)}</b><small>ทุน${awards.length ? ` · ${Object.keys(byYear).length} ปีการศึกษา` : ''}</small></div>
+      <div class="me-kpi"><span>${icon('wallet')} ยอดเงินรวม</span><b>${num(total)}</b><small>บาท</small></div>
+      <div class="me-kpi"><span>${icon('clock')} ใบสมัครรอพิจารณา</span><b>${num(pending)}</b><small>จากทั้งหมด ${num(mine.length)} ใบ</small></div>
+      <a class="me-kpi link" href="#/scholarships"><span>${icon('megaphone')} ทุนที่เปิดรับขณะนี้</span><b>${num(open.length)}</b><small>ดูทุนทั้งหมด →</small></a>
+    </section>
+    <section class="card"><div class="card-head"><h3>${icon('trophy')} ประวัติการได้รับทุนการศึกษา</h3></div>
+      ${awards.length ? Object.keys(byYear).sort().reverse().map((y) => `<div class="me-year"><div class="me-year-h"><b>ปีการศึกษา ${esc(y)}</b><span>${num(byYear[y].reduce((s, r) => s + (Number(r.amount) || 0), 0))} บาท</span></div>
+        <ul class="me-awards">${byYear[y].map((r) => `<li><i class="me-aw-ic ${r.type === 'external' ? 'ext' : 'int'}">${icon('award')}</i>
+          <div><b>${esc(r.scholarshipTitle || '-')}</b><small>${esc(sponsor(v, r.sponsorId).name || '')}${catName(v, r.categoryId) ? ` · ${esc(catName(v, r.categoryId))}` : ''}</small></div>
+          <span class="me-amt">${num(r.amount)} <small>บาท</small></span></li>`).join('')}</ul></div>`).join('')
+        : empty('ยังไม่มีประวัติการได้รับทุนการศึกษา', 'award')}
+    </section>
+    <section class="card"><div class="card-head"><h3>${icon('megaphone')} ทุนที่เปิดรับสมัคร</h3><a class="btn ghost sm" href="#/scholarships">ดูทั้งหมด</a></div>
+      ${open.length ? `<ul class="me-open">${open.map((s) => `<li><div><b>${esc(s.title)}</b><small>${esc(sponsor(v, s.sponsorId).name || '')} · ${num(s.amount)} บาท/ทุน · ปิดรับ ${thDate(s.deadline)}</small></div>
+        ${applied.has(s.id) ? badge('สมัครแล้ว', 'good', 'check') : `<a class="btn primary sm" href="#/apply/${esc(s.id)}">${icon('send')} สมัคร</a>`}</li>`).join('')}</ul>`
+        : empty('ขณะนี้ยังไม่มีทุนที่เปิดรับสมัคร — ติดตามประกาศได้ที่หน้าประกาศประชาสัมพันธ์', 'megaphone')}
+    </section>
+    <h2 class="me-sec">${icon('file')} ใบสมัครของฉัน</h2>
     <div class="stack">${mine.length ? mine.map((a) => appCard(a, v, { canAdd: !['approved', 'rejected'].includes(a.status) })).join('') : `<div class="card">${empty('ยังไม่มีใบสมัคร', 'file')}</div>`}</div>`;
   },
   mount(el) {
     $$('.addfiles', el).forEach((box) => { const a = (store.mine || []).find((x) => x.code === box.dataset.app); bindAddFiles(box, { appId: a.id }); });
+    const box = $('#tldeeBox', el);
+    const link = `<a class="btn ghost sm" href="${esc(CONFIG.tldeeSite)}" target="_blank" rel="noopener">${icon('link')} เปิดระบบคนดีศรีท่าหลวง</a>`;
+    const draw = (d) => {
+      if (!d) { box.innerHTML = `<span class="eyebrow">${icon('shield')} คนดีศรีท่าหลวง</span><p class="muted small">ดูแต้มความดีและเหรียญได้ในระบบคนดีศรีท่าหลวง</p>${link}`; return; }
+      box.innerHTML = `<span class="eyebrow">${icon('shield')} คนดีศรีท่าหลวง (ทำดีมีเกียรติ)</span>
+        <div class="me-pts"><b>${num(d.points)}</b><span>แต้มความดี</span>${d.medal ? `<em class="medal ${esc(d.medal)}">${esc(MEDAL_TH[d.medal] || d.medal)}</em>` : ''}</div>${link}`;
+    };
+    const uid = store.user?.username;
+    if (tldeeCache?.id === uid && Date.now() - tldeeCache.at < 300000) return draw(tldeeCache.data);
+    store.tldeeProfile().then((d) => { tldeeCache = { id: uid, data: d, at: Date.now() }; if (box.isConnected) draw(d); }).catch(() => box.isConnected && draw(null));
+  },
+};
+
+// ======================= เข้าสู่ระบบด้วยลิงก์ QR (#/q/<รหัส>/<ลายเซ็น>) / บัญชีคนดีศรีท่าหลวง (#/sso) =======================
+let enterBusy = false;
+const enterCard = (title, body) => `<div class="login-wrap"><div class="card login center">${body}<h1>${title}</h1></div></div>`;
+async function enterWith(el, fn) {
+  if (enterBusy) return;
+  enterBusy = true;
+  history.replaceState(null, '', '#/login'); // ลบรหัส QR ออกจากแถบที่อยู่/ประวัติ
+  try {
+    if (!store.relayUrl()) throw new Error('ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน (ผู้ดูแลระบบยังไม่ได้เชื่อมต่อ Relay)');
+    await fn();
+    toast(`ยินดีต้อนรับ ${store.user.name}`);
+    location.replace('#/my');
+  } catch (e) {
+    el.innerHTML = enterCard('เข้าสู่ระบบไม่สำเร็จ', `<div class="success-ic bad">${icon('x')}</div>`) ;
+    el.querySelector('.login').insertAdjacentHTML('beforeend', `<p class="muted">${esc(e.message)}</p><a class="btn primary block" href="#/login">${icon('qr')} สแกน QR Code อีกครั้ง</a>`);
+  } finally { enterBusy = false; }
+}
+export const qrEnter = {
+  title: 'เข้าสู่ระบบด้วย QR Code', live: false,
+  render: () => enterCard('กำลังเข้าสู่ระบบ...', `<div class="spinner"></div><p class="muted">ตรวจสอบ QR Code บัตรนักศึกษากับระบบคนดีศรีท่าหลวง</p>`),
+  mount(el, v, [id, sig]) {
+    if (!id || !/^[0-9a-f]{12}$/i.test(sig || '')) { location.replace('#/login'); return; }
+    enterWith(el, () => store.loginQr(id, sig.toLowerCase()));
+  },
+};
+export const sso = {
+  title: 'เข้าสู่ระบบด้วยบัญชีคนดีศรีท่าหลวง', live: false,
+  render: () => enterCard('กำลังเข้าสู่ระบบ...', `<div class="spinner"></div><p class="muted">ใช้บัญชีระบบคนดีศรีท่าหลวงในเครื่องนี้</p>`),
+  mount(el) {
+    if (store.isStudent) { location.replace('#/my'); return; }
+    if (!store.tldeeAccount()) { location.replace('#/login'); return; }
+    enterWith(el, () => store.loginTldee());
   },
 };
 
