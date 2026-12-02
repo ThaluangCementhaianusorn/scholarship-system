@@ -781,7 +781,11 @@ function systemView() {
     ${d.meta?.sample ? `<article class="card"><h3>${icon('trash')} ข้อมูลตัวอย่าง</h3><p class="muted">ลบข้อมูลตัวอย่างทั้งหมด (ผู้รับทุน ใบสมัคร ทุน ประกาศ แหล่งทุน และบัญชีผู้ใช้ตัวอย่าง) โดยคงแผนกวิชา ประเภททุน และการตั้งค่าไว้</p><button class="btn danger" id="clearSample">${icon('trash')} ลบข้อมูลตัวอย่าง</button></article>` : ''}</div>`;
 }
 function mountSystem(el) {
-  $('#relayForm', el).onsubmit = (e) => { e.preventDefault(); run('settings', { settings: { relayUrl: $('#relay', el).value.trim() } }, 'ตั้งค่า Relay URL'); };
+  $('#relayForm', el).onsubmit = (e) => {
+    e.preventDefault();
+    const u = $('#relay', el).value.trim();
+    if (u && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)) return toast('Relay URL ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec (อย่าคัดลอกจากแถบที่อยู่หลังเปิดลิงก์)', 'warning');
+    run('settings', { settings: { relayUrl: $('#relay', el).value.trim() } }, 'ตั้งค่า Relay URL'); };
   const stateEl = $('#relayState', el);
   const showState = async () => {
     const url = $('#relay', el).value.trim();
