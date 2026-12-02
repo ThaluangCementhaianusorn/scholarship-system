@@ -297,7 +297,10 @@ export function dbForUser(db, user) {
   ensureShape(db);
   const users = db.users.map((u) => { const o = Object.assign({}, u); delete o.passwordHash; delete o.salt; return o; });
   if (user.role === 'student') {
-    return { mine: db.applications.filter((a) => appVisible(user, a)), me: users.find((u) => u.id === user.id) };
+    const awards = db.recipients.filter((r) => r.studentId && r.studentId === user.username).map((r) => {
+      const o = Object.assign({}, r); delete o.src; delete o.sample; return o;
+    });
+    return { mine: db.applications.filter((a) => appVisible(user, a)), awards, me: users.find((u) => u.id === user.id) };
   }
   const out = Object.assign({}, db, { users });
   if (!can(user, 'viewAllApps')) out.applications = db.applications.filter((a) => appVisible(user, a));
