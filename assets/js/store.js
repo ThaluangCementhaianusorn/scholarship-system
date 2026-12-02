@@ -178,33 +178,24 @@ export const store = {
 
   setStudentData(d) { this.mine = d?.mine || []; this.awards = d?.awards || []; this.db = null; },
 
-  // ---------- นักศึกษา: QR Code บัตรนักศึกษา / บัญชีระบบคนดีศรีท่าหลวง ----------
+  // ---------- นักศึกษา: QR Code บัตรนักศึกษา ----------
+  // ใช้บัตร QR และฐานข้อมูลนักศึกษาเดียวกับระบบคนดีศรีท่าหลวง แต่เข้าสู่ระบบแยกกัน (ไม่เข้าสู่ระบบคนดีศรีท่าหลวงให้ด้วย)
   async loginStudent(payload, persist = true) {
     const r = await this.relay(payload);
-    this.session = { mode: 'relay', session: r.session, user: r.user, persist, via: 'tldee' };
+    this.session = { mode: 'relay', session: r.session, user: r.user, persist, tldeeToken: r.tldee?.token || '' };
     this.setStudentData(r.data);
     this._privAt = Date.now();
-    if (r.tldee?.token) { try { localStorage.setItem(CONFIG.tldeeSession, JSON.stringify({ token: r.tldee.token, user: r.tldee.user })); } catch {} }
     saveSession(this.session);
     this.emit('auth');
   },
   loginQr(id, sig, persist = true) { return this.loginStudent({ action: 'qrLogin', id, sig }, persist); },
-  // เซสชันของระบบคนดีศรีท่าหลวงในเบราว์เซอร์เดียวกัน (GitHub Pages โดเมนเดียวกัน → ใช้ localStorage ร่วมกัน)
-  tldeeAccount() {
-    try { const s = JSON.parse(localStorage.getItem(CONFIG.tldeeSession) || 'null'); return s?.token && s.user?.role === 'student' ? s : null; } catch { return null; }
-  },
-  loginTldee(persist = true) {
-    const s = this.tldeeAccount();
-    if (!s) return Promise.reject(new Error('ไม่พบการเข้าสู่ระบบคนดีศรีท่าหลวงในเครื่องนี้'));
-    return this.loginStudent({ action: 'tldeeLogin', token: s.token }, persist);
-  },
-  // ข้อมูลความดี (แต้ม/เหรียญ) จากระบบคนดีศรีท่าหลวง
+  // แต้มความดี/เหรียญ (อ่านอย่างเดียว) จากระบบคนดีศรีท่าหลวง ด้วยสิทธิ์ที่ได้ตอนสแกนบัตร
   async tldeeProfile() {
-    const s = this.tldeeAccount();
-    if (!s || !CONFIG.tldeeApi || String(s.user?.id) !== String(this.user?.username)) return null;
-    const r = await fetch(CONFIG.tldeeApi, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'me', token: s.token }) });
+    const token = this.session?.tldeeToken;
+    if (!token || !CONFIG.tldeeApi) return null;
+    const r = await fetch(CONFIG.tldeeApi, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'me', token }) });
     const j = await r.json();
-    return j.ok ? j.data : null;
+    return j.ok && String(j.data?.id) === String(this.user?.username) ? j.data : null;
   },
   async relayStatus(url = this.relayUrl()) {
     if (!url) return null;
@@ -232,7 +223,6 @@ export const store = {
 
   logout(silent) {
     // ออกจากระบบนักศึกษาที่เข้าด้วย QR/บัญชีคนดีศรีท่าหลวง → ออกจากระบบคนดีศรีท่าหลวงในเครื่องนี้ด้วย (ใช้บัญชีเดียวกัน)
-    if (this.session?.via === 'tldee') { try { localStorage.removeItem(CONFIG.tldeeSession); } catch {} }
     ls.del(LS_SESSION);
     Object.assign(this, { session: null, db: null, dbSha: null, dbEtag: null, mine: null, awards: null, _privAt: 0, _viewCache: null });
     if (!silent) this.emit('auth');
