@@ -49,16 +49,31 @@ export async function readQrImage(file) {
   return jsqrRead(ctx, c.width, c.height, true);
 }
 
+// หน้าต่างสแกนที่เปิดอยู่ (มีได้ครั้งละหนึ่งหน้าต่าง)
+let active = null;
+/** ปิดหน้าต่างกล้องสแกนทันที + ปิดกล้อง (เรียกได้ทุกที่ เช่น เข้าสู่ระบบสำเร็จ / เปลี่ยนหน้า) */
+export function closeScanner() {
+  const a = active; active = null;
+  a?.cancel();
+  document.querySelectorAll('.modal-wrap.scan-modal').forEach((w) => w.remove());
+}
+
 /** เปิดกล้องสแกน QR → resolve(ข้อความใน QR) ทันทีที่อ่านได้ (ปิดหน้าต่างทันที) หรือ null เมื่อปิดหน้าต่าง */
 export function scanQr({ title = 'สแกน QR Code เข้าสู่ระบบ', hint = 'หันกล้องไปที่ QR Code ให้อยู่ในกรอบ' } = {}) {
+  closeScanner(); // ไม่ให้มีหน้าต่างสแกนซ้อนกัน
   return new Promise((resolve) => {
     let stream = null; let timer = 0; let done = false; let api = null;
     const stop = () => { done = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
+    const shut = () => { if (api) { api.el.remove(); api.close(); } }; // ปิดหน้าต่างสแกนทันที (ไม่มีแอนิเมชัน)
+    const me = {
+      cancel() { if (done) { shut(); return; } stop(); shut(); resolve(null); },
+    };
     const finish = (text) => {
       if (done) return;
       stop();
+      if (active === me) active = null;
+      shut();
       try { navigator.vibrate?.(60); } catch {}
-      if (api) { api.el.remove(); api.close(); } // ปิดหน้าต่างสแกนทันที (ไม่มีแอนิเมชัน)
       resolve(text);
     };
     api = modal({
@@ -66,7 +81,7 @@ export function scanQr({ title = 'สแกน QR Code เข้าสู่ร�
       body: `<div class="scan-box"><video playsinline muted autoplay></video><div class="scan-frame"></div></div>`+
         `<p class="scan-msg muted" id="scanMsg">กำลังเปิดกล้อง... หันกล้องไปที่ QR Code</p>`,
       onMount(root) {
-        root.classList.add('no-anim');
+        root.classList.add('no-anim', 'scan-modal');
         const video = root.querySelector('video'); const msg = root.querySelector('#scanMsg');
         if (!navigator.mediaDevices?.getUserMedia) { msg.textContent = 'อุปกรณ์นี้ไม่รองรับการใช้กล้องผ่านเว็บ — ใช้แอปกล้องสแกน QR แทนได้'; return; }
         const cam = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
@@ -105,7 +120,14 @@ export function scanQr({ title = 'สแกน QR Code เข้าสู่ร�
           .catch((e) => { msg.textContent = /Permission|NotAllowed/i.test(e?.name) ? 'ไม่ได้รับอนุญาตให้ใช้กล้อง กรุณาอนุญาตในเบราว์เซอร์' : `เปิดกล้องไม่สำเร็จ: ${e?.message || e}`; });
       },
     });
-    window.addEventListener('modalclosed', function h() { window.removeEventListener('modalclosed', h); if (!done) { stop(); resolve(null); } });
+    active = me;
+    // ปิดด้วยปุ่ม X / คลิกพื้นหลัง / Esc → ปิดกล้อง (ไม่สนใจเหตุการณ์ปิดของหน้าต่างอื่น)
+    window.addEventListener('modalclosed', function h() {
+      if (api?.el.isConnected) return;
+      window.removeEventListener('modalclosed', h);
+      if (active === me) active = null;
+      if (!done) { stop(); resolve(null); }
+    });
   });
 }
 
@@ -113,6 +135,7 @@ export function scanQr({ title = 'สแกน QR Code เข้าสู่ร�
 export async function startStudentScan() {
   store.relayStatus().catch(() => {}); // ปลุกเซิร์ฟเวอร์ Relay ระหว่างเล็งกล้อง → ตรวจ QR ได้เร็วขึ้น
   const text = await scanQr();
+  closeScanner();
   if (!text) return;
   const q = parseStudentQr(text);
   if (!q) return toast('QR Code นี้ไม่ใช่บัตรนักศึกษา / บัตรระบบคนดีศรีท่าหลวง', 'warning');
