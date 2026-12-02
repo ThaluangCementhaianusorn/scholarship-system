@@ -909,3 +909,18 @@ h3 { font-size: 1.14rem; } h4 { font-size: 1.02rem; }
   .me-kpi b { font-size: 1.4rem; }
 }
 @media (prefers-reduced-motion: reduce) { .scan-line { animation: none; } .me-kpi.link { transition: none; } }
+
+/* ===== แถบสแกน QR บัตรนักศึกษา (แดชบอร์ด) ===== */
+.qr-strip { display: flex; align-items: center; gap: 16px; margin: 16px 0; padding: 16px 20px; border-radius: var(--r); background: linear-gradient(135deg, var(--primary-soft), var(--surface)); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); box-shadow: var(--shadow); }
+.qr-strip > div { flex: 1; min-width: 0; }
+.qr-strip b { display: block; font-size: 1.08rem; line-height: 1.35; }
+.qr-strip small { display: block; color: var(--ink-2); font-size: .9rem; margin-top: 2px; }
+.qr-strip-ic { flex: none; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--primary); color: var(--primary-ink); }
+.qr-strip-ic .ic { width: 28px; height: 28px; }
+.qr-strip .btn { flex: none; }
+#topScan { margin-right: 6px; }
+@media (max-width: 640px) {
+  .qr-strip { flex-wrap: wrap; padding: 14px; }
+  .qr-strip > div { flex-basis: calc(100% - 68px); }
+  .qr-strip .btn { width: 100%; justify-content: center; }
+}
