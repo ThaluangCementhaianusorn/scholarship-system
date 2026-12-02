@@ -843,17 +843,11 @@ h3 { font-size: 1.14rem; } h4 { font-size: 1.02rem; }
 .relay-state { display: flex; gap: 6px; align-items: center; min-height: 1.4em; }
 .relay-state .ic { width: 16px; height: 16px; flex: none; }
 
-.scan-box { position: relative; aspect-ratio: 1; border-radius: var(--r); overflow: hidden; background: #000; }
+/* หน้าต่างสแกน QR — รูปแบบเดียวกับระบบคนดีศรีท่าหลวง ไม่มีแอนิเมชัน */
+.scan-box { position: relative; border-radius: 18px; overflow: hidden; background: #0E1322; aspect-ratio: 1; max-height: 70vh; margin: 0 auto; }
 .scan-box video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.scan-frame { position: absolute; inset: 16%; }
-.scan-frame i { position: absolute; width: 26%; height: 26%; border: 4px solid #fff; border-radius: 6px; filter: drop-shadow(0 0 4px rgba(0,0,0,.5)); }
-.scan-frame i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; }
-.scan-frame i:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; }
-.scan-frame i:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; }
-.scan-frame i:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; }
-.scan-line { position: absolute; left: 18%; right: 18%; top: 18%; height: 2px; background: #4ade80; box-shadow: 0 0 12px #4ade80; animation: scanline 2.2s ease-in-out infinite alternate; }
-@keyframes scanline { to { top: 82%; } }
-.scan-msg { display: flex; gap: 8px; align-items: center; justify-content: center; text-align: center; margin: 12px 0; font-size: .9rem; }
+.scan-frame { position: absolute; inset: 18%; border: 4px solid #D99B26; border-radius: 22px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); }
+.modal-wrap.no-anim, .modal-wrap.no-anim .modal { animation: none; transition: none; }.scan-msg { text-align: center; margin: 12px 0 0; }
 .success-ic.bad { background: var(--critical-bg); color: var(--critical); }
 .login.center { align-items: center; text-align: center; }
 
@@ -908,7 +902,7 @@ h3 { font-size: 1.14rem; } h4 { font-size: 1.02rem; }
   .me-avatar { width: 56px; height: 56px; font-size: 1.5rem; }
   .me-kpi b { font-size: 1.4rem; }
 }
-@media (prefers-reduced-motion: reduce) { .scan-line { animation: none; } .me-kpi.link { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .me-kpi.link { transition: none; } }
 
 /* ===== แถบสแกน QR บัตรนักศึกษา (แดชบอร์ด) ===== */
 .qr-strip { display: flex; align-items: center; gap: 16px; margin: 16px 0; padding: 16px 20px; border-radius: var(--r); background: linear-gradient(135deg, var(--primary-soft), var(--surface)); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); box-shadow: var(--shadow); }
@@ -923,4 +917,12 @@ h3 { font-size: 1.14rem; } h4 { font-size: 1.02rem; }
   .qr-strip { flex-wrap: wrap; padding: 14px; }
   .qr-strip > div { flex-basis: calc(100% - 68px); }
   .qr-strip .btn { width: 100%; justify-content: center; }
+}
+/* แถบบนบนมือถือ: ปุ่มสแกน QR + เข้าสู่ระบบ ต้องไม่ล้นจอ */
+@media (max-width: 520px) {
+  .topbar { gap: 6px; min-width: 0; }
+  .topbar .brand.only-mobile b { display: none; }
+  #topLogin .lbl-short, #topLogin .lbl-long { display: none; }
+  #topLogin { padding-inline: 10px; }
+  #topScan { margin-right: 0; white-space: nowrap; }
 }
