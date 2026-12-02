@@ -4,6 +4,7 @@ import { destroyAll } from './charts.js';
 import { ROLES } from './model.js';
 import * as P from './pages.js';
 import * as A from './admin.js';
+import { startStudentScan } from './qrscan.js';
 
 const ROUTES = {
   '': P.dashboard, scholarships: P.scholarships, announcements: P.announcements, sponsors: P.sponsors,
@@ -51,7 +52,8 @@ function render({ keepScroll = false } = {}) {
 
 function drawChrome(key, v) {
   const isActive = (k) => key === k || (k === 'admin/settings' && key.startsWith('admin/settings'));
-  const link = ([k, l, ic]) => `<a href="#/${k}" class="${isActive(k) ? 'active' : ''}">${icon(ic)}<span>${l}</span></a>`;
+  const scanAttr = (k) => (k === 'login' && !store.session && store.relayUrl() ? ' data-scan' : '');
+  const link = ([k, l, ic]) => `<a href="#/${k}" class="${isActive(k) ? 'active' : ''}"${scanAttr(k)}>${icon(ic)}<span>${l}</span></a>`;
   const logo = v.institution?.logo || 'assets/img/logo.png';
   document.querySelectorAll('.brand-logo').forEach((img) => { if (img.getAttribute('src') !== logo) img.src = logo; });
   $('#brandName').textContent = v.institution?.schoolName || '';
@@ -65,7 +67,7 @@ function drawChrome(key, v) {
   const mine = store.isStaff ? ['admin', 'งานทุน', 'clipboard'] : store.isStudent ? ['my', 'ทุนของฉัน', 'award'] : ['login', 'สแกน QR', 'qr'];
   const tabs = [['', 'หน้าแรก', 'dashboard'], ['scholarships', 'ทุน', 'award'], ['announcements', 'ประกาศ', 'megaphone'], mine];
   const tabActive = (k) => (k === 'admin' ? key.startsWith('admin') : isActive(k));
-  $('#tabbar').innerHTML = tabs.map(([k, l, ic]) => `<a href="#/${k}" class="${tabActive(k) ? 'active' : ''}"${tabActive(k) ? ' aria-current="page"' : ''}>${icon(ic)}<span>${l}</span></a>`).join('')
+  $('#tabbar').innerHTML = tabs.map(([k, l, ic]) => `<a href="#/${k}"${scanAttr(k)} class="${tabActive(k) ? 'active' : ''}"${tabActive(k) ? ' aria-current="page"' : ''}>${icon(ic)}<span>${l}</span></a>`).join('')
     + `<button type="button" id="tabMenu" aria-label="เมนูทั้งหมด">${icon('menu')}<span>เมนู</span></button>`;
   $('#tabMenu').onclick = () => document.body.classList.toggle('nav-open');
   const u = store.user;
@@ -76,6 +78,8 @@ function drawChrome(key, v) {
   $('#applyCta').hidden = store.isStaff;
   const top = $('#topLogin');
   if (top) top.hidden = !!store.session || key === 'login';
+  const scan = $('#topScan');
+  if (scan) scan.hidden = !!store.session || !store.relayUrl() || key === 'login' || key === 'q';
 }
 
 function drawSync() {
@@ -100,6 +104,8 @@ function boot() {
   try { const t = localStorage.getItem('tl_theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
   theme();
   $('#themeBtn').onclick = () => { const dark = theme(); theme(dark ? 'light' : 'dark'); render({ keepScroll: true }); };
+  // ปุ่ม "สแกน QR บัตรนักศึกษา" ทุกจุด (แดชบอร์ด แถบบน หน้าเข้าสู่ระบบ)
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-scan]'); if (b && !b.disabled) { e.preventDefault(); document.body.classList.remove('nav-open'); startStudentScan(); } });
   $('#menuBtn').onclick = () => document.body.classList.toggle('nav-open');
   $('#scrim').onclick = () => document.body.classList.remove('nav-open');
   window.addEventListener('hashchange', () => { document.body.classList.remove('nav-open'); render(); window.scrollTo(0, 0); });
