@@ -51,13 +51,7 @@ export const dashboard = {
       </div>
     </section>
 
-    <section class="kpis">
-      ${kpi('wallet', 'งบประมาณทุนรวม', num(s.total), 'บาท', dash.year ? `ปีการศึกษา ${dash.year}` : 'ทุกปีการศึกษา')}
-      ${kpi('award', 'จำนวนทุนที่มอบ', num(s.count), 'ทุน', `ผู้รับทุน ${num(s.students)} คน`)}
-      ${kpi('building', 'ทุนจากหน่วยงานภายนอก', num(s.extAmount), 'บาท', `${num(s.extCount)} ทุน · ${extPct}% ของงบทั้งหมด`)}
-      ${kpi('users', 'แหล่งทุนที่สนับสนุน', num(s.sponsorsActive), 'แห่ง', `ในฐานข้อมูล ${num(v.sponsors.length)} แห่ง`)}
-      ${kpi('filePlus', 'ทุนที่เปิดรับขณะนี้', num(open.length), 'ทุน', `รวมโควตา ${num(open.reduce((t, x) => t + (Number(x.quota) || 0), 0))} ทุน`)}
-    </section>
+    ${kpiBoard(v, s, open, extPct)}
 
     <section class="grid g-3-2">
       <article class="card">
@@ -116,6 +110,7 @@ export const dashboard = {
     const s = stats(v, dash.year, { categoryId: dash.cat });
     yearlyStacked('cYear', s.byYear);
     rankBars('cDept', s.byDept);
+    countUp(el);
     $('#yearSel', el).onchange = (e) => { dash.year = e.target.value; rerender(); };
     $('#catSel', el).onchange = (e) => { dash.cat = e.target.value; rerender(); };
     $$('[data-print]', el).forEach((b) => (b.onclick = () => printReport(b.dataset.print, v, { year: dash.year, categoryId: dash.cat })));
@@ -128,9 +123,104 @@ function officialsCard(off, year) {
   if (!people.length) return '';
   return `<article class="card"><header class="card-head"><div><h3>${icon('users')} ผู้บริหารและผู้รับผิดชอบงานทุนการศึกษา</h3><p>ปีการศึกษา ${esc(year)}</p></div></header><div class="people">${people.join('')}</div></article>`;
 }
-function kpi(ic, label, value, unit, sub) {
-  return `<article class="kpi"><div class="kpi-ic">${icon(ic)}</div><div class="kpi-body"><span class="kpi-label">${esc(label)}</span><div class="kpi-value">${esc(value)} <small>${esc(unit)}</small></div><span class="kpi-sub">${esc(sub)}</span></div></article>`;
+// ---------- การ์ดสรุปตัวเลข + กราฟขนาดเล็ก ----------
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const countNum = (n) => `<span data-count="${Number(n) || 0}">${num(n)}</span>`;
+function kpiBoard(v, s, open, extPct) {
+  const yr = dash.year;
+  // 1) งบประมาณรวม + คอลัมน์รายปี
+  const ys = s.byYear.map((y) => ({ year: y.year, total: y.external + y.internal, count: y.count }));
+  const yMax = Math.max(1, ...ys.map((y) => y.total));
+  const cur = ys.find((y) => y.year === yr), prev = ys.find((y) => Number(y.year) === Number(yr) - 1);
+  const delta = cur && prev && prev.total ? Math.round(((cur.total - prev.total) / prev.total) * 100) : null;
+  const cols = ys.map((y) => {
+    const on = !yr || y.year === yr;
+    const tip = `ปีการศึกษา ${y.year}: ${num(y.total)} บาท · ${num(y.count)} ทุน`;
+    return `<div class="kb-col${on ? ' on' : ''}" title="${esc(tip)}" aria-label="${esc(tip)}"><i style="height:${Math.max(4, (y.total / yMax) * 100)}%"></i><span>${esc(y.year)}</span></div>`;
+  }).join('');
+  // มีข้อมูลปีเดียว → แสดงยอดเงินแยกตามประเภททุนแทนกราฟรายปี
+  const cMax = Math.max(1, ...s.byCategory.map((c) => c.amount));
+  const catBars = s.byCategory.length ? `<div class="kb-cols-title">ยอดเงินตามประเภททุน</div><div class="kb-hbars">${s.byCategory.slice(0, 4).map((c) => `<div class="kb-hbar" title="${esc(`${c.name}: ${num(c.amount)} บาท · ${num(c.count)} ทุน`)}"><div class="kb-hbar-top"><span>${esc(c.name)}</span><b>${num(c.amount)} <small>บาท · ${pct(c.amount, s.total)}%</small></b></div><div class="kb-hbar-track"><i style="width:${Math.max(2, (c.amount / cMax) * 100)}%"></i></div></div>`).join('')}</div>` : '';
+  const hero = `<article class="kb-card kb-hero">
+    <div class="kb-head"><span class="kb-ic">${icon('wallet')}</span><span class="kb-label">งบประมาณทุนรวม</span><span class="kb-chip">${yr ? `ปีการศึกษา ${esc(yr)}` : 'ทุกปีการศึกษา'}</span></div>
+    <div class="kb-big">${countNum(s.total)}<small>บาท</small></div>
+    <div class="kb-sub">${delta === null ? `เฉลี่ย ${num(s.count ? Math.round(s.total / s.count) : 0)} บาท/ทุน` : `<b>${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%</b> จากปีการศึกษา ${esc(prev.year)} · เฉลี่ย ${num(s.count ? Math.round(s.total / s.count) : 0)} บาท/ทุน`}</div>
+    <div class="kb-minis">
+      <div><span>ผู้รับทุน</span><b>${num(s.students)}</b><small>คน</small></div>
+      <div><span>เฉลี่ยต่อคน</span><b>${num(s.students ? Math.round(s.total / s.students) : 0)}</b><small>บาท</small></div>
+      <div><span>สูงสุดต่อคน</span><b>${num(s.topStudents[0]?.amount || 0)}</b><small>บาท</small></div>
+    </div>
+    ${ys.length >= 2 ? `<div class="kb-cols-title">งบประมาณรายปี (บาท)</div><div class="kb-cols" role="img" aria-label="งบประมาณทุนรายปี">${cols}</div>` : catBars}
+  </article>`;
+
+  // 2) จำนวนทุน แยกระดับชั้น
+  const lv = s.byLevel.filter((l) => l.count);
+  const lvColor = { 'ปวช.': 'var(--s1)', 'ปวส.': 'var(--s2)' };
+  const award = `<article class="kb-card">
+    <div class="kb-head"><span class="kb-ic">${icon('award')}</span><span class="kb-label">จำนวนทุนที่มอบ</span></div>
+    <div class="kb-num">${countNum(s.count)}<small>ทุน</small></div>
+    <div class="kb-sub">ผู้รับทุน ${num(s.students)} คน</div>
+    <div class="kb-seg" role="img" aria-label="สัดส่วนทุนตามระดับชั้น">${lv.map((l) => `<i style="flex:${l.count};background:${lvColor[l.level] || 'var(--muted)'}" title="${esc(`${l.level} ${num(l.count)} ทุน · ${num(l.amount)} บาท`)}"></i>`).join('') || '<i style="flex:1;background:var(--surface-3)"></i>'}</div>
+    <div class="kb-legend">${s.byLevel.map((l) => `<span><i style="background:${lvColor[l.level]}"></i>${l.level} <b>${num(l.count)}</b> (${pct(l.count, s.count)}%)</span>`).join('')}</div>
+  </article>`;
+
+  // 3) ภายนอก/ภายใน — โดนัท
+  const C = 100, gap = s.extAmount && s.intAmount ? 1.2 : 0;
+  const pE = s.total ? (s.extAmount / s.total) * C : 0;
+  const ring = (len, off, color, tip) => (len > 0 ? `<circle cx="21" cy="21" r="15.9155" pathLength="100" fill="none" stroke="${color}" stroke-width="5.2" stroke-dasharray="${Math.max(0, len - gap)} ${C - Math.max(0, len - gap)}" stroke-dashoffset="${-off}"><title>${esc(tip)}</title></circle>` : '');
+  const donut = `<svg class="kb-donut" viewBox="0 0 42 42" role="img" aria-label="สัดส่วนทุนภายนอก ${extPct}%">
+      <circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--surface-3)" stroke-width="5.2"/>
+      ${ring(pE, 0, 'var(--s1)', `หน่วยงานภายนอก ${num(s.extAmount)} บาท`)}
+      ${ring(C - pE, pE, 'var(--s2)', `ภายในสถานศึกษา ${num(s.intAmount)} บาท`)}
+    </svg>`;
+  const ext = `<article class="kb-card">
+    <div class="kb-head"><span class="kb-ic">${icon('building')}</span><span class="kb-label">ทุนจากหน่วยงานภายนอก</span></div>
+    <div class="kb-donut-row">
+      <div class="kb-donut-wrap">${donut}<b class="kb-donut-pct">${extPct}<small>%</small></b></div>
+      <div class="kb-donut-side">
+        <div class="kb-num sm">${countNum(s.extAmount)}<small>บาท</small></div>
+        <div class="kb-sub">${extPct}% ของงบทั้งหมด</div>
+      </div>
+    </div>
+    <div class="kb-legend"><span><i style="background:var(--s1)"></i>ภายนอก <b>${num(s.extCount)}</b> ทุน</span><span><i style="background:var(--s2)"></i>ภายใน <b>${num(s.count - s.extCount)}</b> ทุน · ${num(s.intAmount)} บาท</span></div>
+  </article>`;
+
+  // 4) แหล่งทุน
+  const top = s.bySponsor[0];
+  const spons = `<article class="kb-card">
+    <div class="kb-head"><span class="kb-ic">${icon('users')}</span><span class="kb-label">แหล่งทุนที่สนับสนุน</span></div>
+    <div class="kb-num">${countNum(s.sponsorsActive)}<small>/ ${num(v.sponsors.length)} แห่ง</small></div>
+    <div class="kb-bar" role="img" aria-label="แหล่งทุนที่ให้ทุนในช่วงนี้ ${pct(s.sponsorsActive, v.sponsors.length)}% ของฐานข้อมูล"><i style="width:${pct(s.sponsorsActive, v.sponsors.length)}%"></i></div>
+    <div class="kb-sub">${top ? `สูงสุด: <b>${esc(top.name)}</b> ${num(top.amount)} บาท` : 'ยังไม่มีข้อมูล'}</div>
+  </article>`;
+
+  // 5) ทุนที่เปิดรับ
+  const quota = open.reduce((t, x) => t + (Number(x.quota) || 0), 0);
+  const next = open[0];
+  const yearSch = v.scholarships.filter((x) => !yr || String(x.year) === yr).length;
+  const openCard = `<a class="kb-card kb-link${open.length ? ' is-open' : ''}" href="#/scholarships">
+    <div class="kb-head"><span class="kb-ic">${icon('filePlus')}</span><span class="kb-label">ทุนที่เปิดรับขณะนี้</span>${open.length ? '<span class="kb-live"><i></i>เปิดรับ</span>' : ''}</div>
+    <div class="kb-num">${countNum(open.length)}<small>ทุน</small></div>
+    <div class="kb-sub">${open.length ? `รวมโควตา ${num(quota)} ทุน${next?.deadline ? ` · ใกล้ปิด ${thDate(next.deadline)}` : ''}` : `ยังไม่มีทุนเปิดรับ · ทุน${yr ? `ปี ${esc(yr)}` : 'ทั้งหมด'} ${num(yearSch)} รายการ`}</div>
+    <span class="kb-go">ดูทุนการศึกษา ${icon('arrowRight')}</span>
+  </a>`;
+
+  return `<section class="kb">${hero}${award}${ext}${spons}${openCard}</section>`;
 }
+let counted = false;
+function countUp(el) {
+  const nodes = $$('[data-count]', el);
+  if (counted || !nodes.length || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { counted = true; return; }
+  counted = true;
+  const t0 = performance.now(), dur = 900;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    nodes.forEach((n) => { n.textContent = num(Math.round(Number(n.dataset.count) * e)); });
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function rankTable(rows, col, bars = false) {
   const max = Math.max(1, ...rows.map((r) => r.amount));
   return `<div class="table-wrap"><table class="table"><thead><tr><th class="n">#</th><th>${col}</th><th class="n">ทุน</th><th class="n">ยอดเงิน (บาท)</th></tr></thead><tbody>
