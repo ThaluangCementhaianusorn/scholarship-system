@@ -4,7 +4,7 @@ import { destroyAll } from './charts.js';
 import { ROLES } from './model.js';
 import * as P from './pages.js';
 import * as A from './admin.js';
-import { startStudentScan } from './qrscan.js';
+import { startStudentScan, closeScanner } from './qrscan.js';
 
 const ROUTES = {
   '': P.dashboard, scholarships: P.scholarships, announcements: P.announcements, sponsors: P.sponsors,
@@ -108,12 +108,12 @@ function boot() {
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-scan]'); if (b && !b.disabled) { e.preventDefault(); document.body.classList.remove('nav-open'); startStudentScan(); } });
   $('#menuBtn').onclick = () => document.body.classList.toggle('nav-open');
   $('#scrim').onclick = () => document.body.classList.remove('nav-open');
-  window.addEventListener('hashchange', () => { document.body.classList.remove('nav-open'); render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { closeScanner(); document.body.classList.remove('nav-open'); render(); window.scrollTo(0, 0); });
   window.addEventListener('rerender', () => render({ keepScroll: true }));
   window.addEventListener('modalclosed', () => { if (pending && !modalOpen()) { pending = false; render({ keepScroll: true }); } });
   store.on((reason) => {
     drawSync();
-    if (reason === 'auth') render();
+    if (reason === 'auth') { if (store.session) closeScanner(); render(); }
     if (reason === 'data' && current?.page.live) { if (modalOpen()) pending = true; else render({ keepScroll: true }); }
   });
   render();
