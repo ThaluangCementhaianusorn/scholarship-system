@@ -42,7 +42,7 @@ export async function shrinkImage(file, max = 1600, type = 'image/jpeg', q = 0.8
 
 export const store = {
   pub: null, pubSha: null, pubEtag: null,
-  db: null, dbSha: null, dbEtag: null, mine: null,
+  db: null, dbSha: null, dbEtag: null, mine: null, awards: null, _privAt: 0,
   session: ls.get(LS_SESSION),
   lastSync: null, busy: false, error: null,
   _listeners: new Set(), _viewCache: null,
@@ -77,7 +77,9 @@ export const store = {
   async refresh() {
     if (document.hidden || this.busy) return;
     try {
-      const changed = this.session ? await this.loadPrivate() : await this.loadPublic();
+      // นักศึกษา: ดึงข้อมูลส่วนตัวจาก Relay ทุก 3 นาที (ประหยัดโควตา) ระหว่างนั้นอัปเดตเฉพาะข้อมูลสาธารณะ
+      const light = this.isStudent && this.mode === 'relay' && Date.now() - this._privAt < 180000;
+      const changed = this.session && !light ? await this.loadPrivate() : await this.loadPublic();
       this.error = null;
       this.emit(changed ? 'data' : 'sync');
     } catch (e) { this.error = e.message; this.emit('sync'); }
@@ -120,9 +122,9 @@ export const store = {
     if (this.mode === 'relay') {
       const before = this.db?.meta?.updatedAt || this.mine?.length;
       const r = await this.relay({ action: 'getDb', session: this.session.session });
-      this.lastSync = new Date();
+      this.lastSync = new Date(); this._privAt = Date.now();
       if (r.user) { this.session.user = r.user; saveSession(this.session); }
-      if (this.user.role === 'student') { this.mine = r.data.mine; this.db = null; await this.loadPublic(); return true; }
+      if (this.user.role === 'student') { this.setStudentData(r.data); await this.loadPublic(); return true; }
       this.db = ensureShape(r.data);
       return force || before !== this.db.meta?.updatedAt;
     }
@@ -174,6 +176,52 @@ export const store = {
     this.emit('auth');
   },
 
+  setStudentData(d) { this.mine = d?.mine || []; this.awards = d?.awards || []; this.db = null; },
+
+  // ---------- นักศึกษา: QR Code บัตรนักศึกษา / บัญชีระบบคนดีศรีท่าหลวง ----------
+  async loginStudent(payload, persist = true) {
+    const r = await this.relay(payload);
+    this.session = { mode: 'relay', session: r.session, user: r.user, persist, via: 'tldee' };
+    this.setStudentData(r.data);
+    this._privAt = Date.now();
+    if (r.tldee?.token) { try { localStorage.setItem(CONFIG.tldeeSession, JSON.stringify({ token: r.tldee.token, user: r.tldee.user })); } catch {} }
+    saveSession(this.session);
+    await this.loadPublic().catch(() => {});
+    this.emit('auth');
+  },
+  loginQr(id, sig, persist = true) { return this.loginStudent({ action: 'qrLogin', id, sig }, persist); },
+  // เซสชันของระบบคนดีศรีท่าหลวงในเบราว์เซอร์เดียวกัน (GitHub Pages โดเมนเดียวกัน → ใช้ localStorage ร่วมกัน)
+  tldeeAccount() {
+    try { const s = JSON.parse(localStorage.getItem(CONFIG.tldeeSession) || 'null'); return s?.token && s.user?.role === 'student' ? s : null; } catch { return null; }
+  },
+  loginTldee(persist = true) {
+    const s = this.tldeeAccount();
+    if (!s) return Promise.reject(new Error('ไม่พบการเข้าสู่ระบบคนดีศรีท่าหลวงในเครื่องนี้'));
+    return this.loginStudent({ action: 'tldeeLogin', token: s.token }, persist);
+  },
+  // ข้อมูลความดี (แต้ม/เหรียญ) จากระบบคนดีศรีท่าหลวง
+  async tldeeProfile() {
+    const s = this.tldeeAccount();
+    if (!s || !CONFIG.tldeeApi || String(s.user?.id) !== String(this.user?.username)) return null;
+    const r = await fetch(CONFIG.tldeeApi, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'me', token: s.token }) });
+    const j = await r.json();
+    return j.ok ? j.data : null;
+  },
+  async relayStatus(url = this.relayUrl()) {
+    if (!url) return null;
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'status' }) });
+    return r.json();
+  },
+  // ผู้ดูแลระบบ: ส่ง GitHub Token ปัจจุบันให้ Relay (Relay ตรวจสิทธิ์เขียนกับ GitHub เองก่อนรับ)
+  async connectRelay(url) {
+    if (this.mode !== 'github' || !this.session.token) throw new Error('ต้องเข้าสู่ระบบเป็นผู้ดูแลระบบ (รหัสผ่านหรือ GitHub Token) ก่อน');
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'setup', token: this.session.token }) });
+    let j;
+    try { j = await r.json(); } catch { throw new Error('Relay ยังไม่ได้อนุญาตสิทธิ์ — เปิดหน้า Apps Script แล้วกด Run ฟังก์ชัน setup ก่อน'); }
+    if (!j.ok) throw new Error(j.error || 'เชื่อมต่อ Relay ไม่สำเร็จ');
+    return j;
+  },
+
   // สร้างกุญแจเข้าสู่ระบบ (ต้องเข้าสู่ระบบแบบ GitHub อยู่ เพื่อใช้ token ปัจจุบัน)
   async makeLoginKey(userId, password) {
     if (this.mode !== 'github' || !this.session.token) throw new Error('ต้องเข้าสู่ระบบด้วย GitHub Token หรือบัญชีผู้ดูแลระบบก่อน');
@@ -184,8 +232,10 @@ export const store = {
   hasLoginKey(userId) { return (this.db?.loginKeys || []).some((k) => k.userId === userId); },
 
   logout(silent) {
+    // ออกจากระบบนักศึกษาที่เข้าด้วย QR/บัญชีคนดีศรีท่าหลวง → ออกจากระบบคนดีศรีท่าหลวงในเครื่องนี้ด้วย (ใช้บัญชีเดียวกัน)
+    if (this.session?.via === 'tldee') { try { localStorage.removeItem(CONFIG.tldeeSession); } catch {} }
     ls.del(LS_SESSION);
-    Object.assign(this, { session: null, db: null, dbSha: null, dbEtag: null, mine: null, _viewCache: null });
+    Object.assign(this, { session: null, db: null, dbSha: null, dbEtag: null, mine: null, awards: null, _privAt: 0, _viewCache: null });
     if (!silent) this.emit('auth');
   },
 
@@ -198,7 +248,7 @@ export const store = {
     try {
       if (this.mode === 'relay') {
         const r = await this.relay({ action: 'op', session: this.session.session, op: { type, payload } });
-        if (r.data) { if (this.user.role === 'student') this.mine = r.data.mine; else this.db = ensureShape(r.data); }
+        if (r.data) { if (this.user.role === 'student') this.setStudentData(r.data); else this.db = ensureShape(r.data); }
         this.pubEtag = null;
         this.emit('data');
         return r.result;
