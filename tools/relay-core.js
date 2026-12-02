@@ -7,25 +7,46 @@ const PUBLIC_PATH = 'data/public.json';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const SESSION_HOURS = 12;
 
-function cfg_() {
+// ค่าเริ่มต้น (แก้ทับได้ด้วย Script Properties ชื่อเดียวกัน)
+const DEFAULTS = {
+  GITHUB_OWNER: 'ThaluangCementhaianusorn',
+  GITHUB_REPO: 'scholarship-db',
+  SITE_REPO: 'scholarship-system',
+  // ระบบคนดีศรีท่าหลวง (TLDee) — ใช้ตรวจสอบ QR Code บัตรนักศึกษา / บัญชีนักศึกษา
+  TLDEE_API: 'https://script.google.com/macros/s/AKfycbwlZQT6keBpy4W81tMNKm8vTV8ljKiO6bFw4E8ufqVxbcRsx4rCEEbIwJaOOe-lP4sD/exec',
+};
+
+function cfg_(lenient) {
   const p = PropertiesService.getScriptProperties();
-  const c = { token: p.getProperty('GITHUB_TOKEN'), owner: p.getProperty('GITHUB_OWNER'), repo: p.getProperty('GITHUB_REPO'), site: p.getProperty('SITE_REPO'), secret: p.getProperty('SESSION_SECRET') };
-  if (!c.token || !c.owner || !c.repo || !c.site) throw new Error('Relay ยังไม่ได้ตั้งค่า Script Properties (GITHUB_TOKEN / GITHUB_OWNER / GITHUB_REPO / SITE_REPO)');
+  const g = function (k) { return p.getProperty(k) || DEFAULTS[k] || ''; };
+  const c = { token: g('GITHUB_TOKEN'), owner: g('GITHUB_OWNER'), repo: g('GITHUB_REPO'), site: g('SITE_REPO'), tldee: g('TLDEE_API'), secret: p.getProperty('SESSION_SECRET') };
+  if (!c.token && !lenient) fail_('Relay ยังไม่ได้เชื่อมต่อฐานข้อมูล — ผู้ดูแลระบบต้องกด "เชื่อมต่อ Relay" ที่ ตั้งค่าระบบ → ระบบ', 503);
   if (!c.secret) { c.secret = Utilities.getUuid() + Utilities.getUuid(); p.setProperty('SESSION_SECRET', c.secret); }
   return c;
 }
 function out_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
 function fail_(msg, code) { const e = new Error(msg); e.code = code; throw e; }
 
-function doGet() { return out_({ ok: true, service: 'TL Scholarship Relay v2' }); }
+// เรียกใช้ครั้งเดียวจากหน้า Apps Script (Run → setup) เพื่ออนุญาตสิทธิ์เชื่อมต่อภายนอก
+function setup() {
+  const c = cfg_(true);
+  UrlFetchApp.fetch('https://api.github.com/zen', { muteHttpExceptions: true });
+  Logger.log('อนุญาตสิทธิ์เรียบร้อย — ฐานข้อมูล: ' + c.owner + '/' + c.repo + (c.token ? ' (เชื่อมต่อแล้ว)' : ' (รอผู้ดูแลระบบกด "เชื่อมต่อ Relay" บนเว็บ)'));
+}
+
+function doGet() { return out_({ ok: true, service: 'TL Scholarship Relay v3' }); }
 
 function doPost(e) {
   try {
     const b = JSON.parse((e.postData && e.postData.contents) || '{}');
+    if (b.action === 'status') { const s = cfg_(true); return out_({ ok: true, ready: !!s.token, tldee: !!s.tldee, version: 3 }); }
+    if (b.action === 'setup') return out_(setup_(b));
     const c = cfg_();
     switch (b.action) {
       case 'ping': readDb_(c); return out_({ ok: true, repo: c.owner + '/' + c.repo });
       case 'login': return out_(login_(c, b));
+      case 'qrLogin': return out_(qrLogin_(c, b));
+      case 'tldeeLogin': return out_(tldeeLogin_(c, b));
       case 'getDb': { const s = auth_(c, b.session); return out_({ ok: true, user: safeUser(s.user), data: dbForUser(s.db, s.user) }); }
       case 'op': return out_(op_(c, b));
       case 'submit': return out_(submit_(c, b));
@@ -137,6 +158,93 @@ function changePassword_(c, b) {
   const hash = hashPassword_(String(b.newPassword), salt);
   commit_(c, function (db) { const me = db.users.find(function (u) { return u.id === s.user.id; }); me.passwordHash = hash; me.salt = salt; }, 'เปลี่ยนรหัสผ่าน ' + s.user.username);
   return { ok: true };
+}
+
+// ---------------- ตั้งค่า GitHub Token (ผู้ดูแลระบบกดจากหน้าเว็บ) ----------------
+// รับเฉพาะ Token ที่มีสิทธิ์เขียนทั้งฐานข้อมูลและ repo เว็บไซต์จริง → ผู้ไม่มีสิทธิ์จึงเปลี่ยนค่าไม่ได้
+function setup_(b) {
+  const c = cfg_(true);
+  const token = String(b.token || '').trim();
+  if (!/^(github_pat_|ghp_|gho_|ghu_)[A-Za-z0-9_]{20,255}$/.test(token)) fail_('รูปแบบ GitHub Token ไม่ถูกต้อง');
+  [c.repo, c.site].forEach(function (repo) {
+    const res = UrlFetchApp.fetch('https://api.github.com/repos/' + c.owner + '/' + repo, { muteHttpExceptions: true, headers: headers_({ token: token }) });
+    if (res.getResponseCode() !== 200) fail_('Token นี้เข้าถึง ' + repo + ' ไม่ได้ (' + res.getResponseCode() + ')', 403);
+    const j = JSON.parse(res.getContentText());
+    if (!j.permissions || !j.permissions.push) fail_('Token นี้ไม่มีสิทธิ์เขียน ' + repo, 403);
+  });
+  PropertiesService.getScriptProperties().setProperty('GITHUB_TOKEN', token);
+  return { ok: true, repo: c.owner + '/' + c.repo };
+}
+
+// ---------------- เชื่อมกับระบบคนดีศรีท่าหลวง (TLDee) ----------------
+function tldee_(c, payload) {
+  if (!c.tldee) fail_('ยังไม่ได้เชื่อมต่อระบบคนดีศรีท่าหลวง', 503);
+  const res = UrlFetchApp.fetch(c.tldee, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify(payload), muteHttpExceptions: true, followRedirects: true });
+  let j;
+  try { j = JSON.parse(res.getContentText()); } catch (e) { fail_('เชื่อมต่อระบบคนดีศรีท่าหลวงไม่สำเร็จ กรุณาลองใหม่', 502); }
+  if (!j.ok) fail_(j.error || 'ตรวจสอบบัญชีไม่สำเร็จ', 401);
+  return j.data;
+}
+function levelOf_(lv) {
+  const m = String(lv || '').match(/(ปวช|ปวส)\.?\s*(\d)?/);
+  return m ? { level: m[1] + '.', classYear: m[2] || '' } : { level: '', classYear: '' };
+}
+function deptOf_(db, name) {
+  const key = function (s) { return String(s || '').replace(/^แผนกวิชา|^แผนก|^สาขาวิชา|^สาขา/, '').replace(/\s+/g, ''); };
+  const n = key(name);
+  if (!n) return '';
+  const hit = db.departments.find(function (d) { return key(d.name) === n; })
+    || db.departments.find(function (d) { const k = key(d.name); return k && (k.indexOf(n) >= 0 || n.indexOf(k) >= 0); });
+  return hit ? hit.id : '';
+}
+// ผูกบัญชีนักศึกษาจากข้อมูลระบบคนดีศรีท่าหลวง (สร้างบัญชีใหม่ถ้ายังไม่มี / เติมข้อมูลที่ว่าง)
+function linkStudent_(c, tu) {
+  if (!tu || tu.role !== 'student') fail_('บัญชีนี้ไม่ใช่บัญชีนักเรียน นักศึกษา', 403);
+  if (tu.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
+  const sid = String(tu.id || '').trim();
+  if (!/^[0-9A-Za-z\-_.]{2,20}$/.test(sid)) fail_('รหัสนักศึกษาไม่ถูกต้อง', 400);
+  let db = readDb_(c).db;
+  const lv = levelOf_(tu.level);
+  const dep = deptOf_(db, tu.dept);
+  let u = db.users.find(function (x) { return x.username === sid; });
+  if (u && u.role !== 'student') fail_('รหัสนี้เป็นบัญชีบุคลากร กรุณาเข้าสู่ระบบด้วยรหัสผ่าน', 403);
+  if (u && u.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
+  if (!u || (!u.name && tu.name) || (!u.level && lv.level) || (!u.departmentId && dep)) {
+    const r = commit_(c, function (d) {
+      let me = d.users.find(function (x) { return x.username === sid; });
+      if (!me) {
+        me = { id: newId('u'), createdAt: new Date().toISOString(), username: sid, name: String(tu.name || '').slice(0, 120), role: 'student', level: lv.level, classYear: lv.classYear, departmentId: dep, position: 'นักเรียน นักศึกษา', active: true, source: 'tldee' };
+        d.users.push(me);
+      } else {
+        if (!me.name) me.name = String(tu.name || '').slice(0, 120);
+        if (!me.level) { me.level = lv.level; me.classYear = me.classYear || lv.classYear; }
+        if (!me.departmentId) me.departmentId = dep;
+      }
+      return me.id;
+    }, 'เชื่อมบัญชีนักศึกษา ' + sid + ' (คนดีศรีท่าหลวง)');
+    db = r.db;
+    u = db.users.find(function (x) { return x.username === sid; });
+  }
+  return { ok: true, session: sign_(c, u.id), user: safeUser(u), data: dbForUser(db, u) };
+}
+// สแกน QR Code บัตรนักศึกษา (QR เดียวกับระบบคนดีศรีท่าหลวง) → ตรวจสอบกับเซิร์ฟเวอร์ TLDee
+function qrLogin_(c, b) {
+  const id = String(b.id || '').trim();
+  const sig = String(b.sig || '').trim().toLowerCase();
+  if (!/^[0-9A-Za-z\-_.]{2,20}$/.test(id) || !/^[0-9a-f]{12}$/.test(sig)) fail_('QR Code ไม่ถูกต้อง', 401);
+  const t = tldee_(c, { action: 'qrLogin', id: id, sig: sig });
+  const r = linkStudent_(c, t.user);
+  r.tldee = { token: t.token, user: t.user };
+  return r;
+}
+// เข้าสู่ระบบด้วยเซสชันของระบบคนดีศรีท่าหลวงที่มีอยู่แล้วในเครื่อง
+function tldeeLogin_(c, b) {
+  const token = String(b.token || '').trim();
+  if (!token || token.length > 300) fail_('กรุณาเข้าสู่ระบบคนดีศรีท่าหลวงก่อน', 401);
+  const me = tldee_(c, { action: 'me', token: token });
+  const r = linkStudent_(c, me);
+  r.tldee = { token: token, user: me };
+  return r;
 }
 
 // ---------------- Actions ----------------
