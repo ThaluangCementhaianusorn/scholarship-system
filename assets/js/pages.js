@@ -5,6 +5,7 @@ import { yearlyStacked, rankBars } from './charts.js';
 import { printApplication, printReport, printScholarshipPoster } from './print.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
+import { scanQr, parseStudentQr } from './qrscan.js';
 
 const deptOpts = (v) => v.departments.map((d) => ({ value: d.id, label: d.name }));
 const deptName = (v, id) => v.departments.find((d) => d.id === id)?.name || '-';
@@ -775,7 +776,8 @@ async function enterWith(el, fn) {
     location.replace('#/my');
   } catch (e) {
     el.innerHTML = enterCard('เข้าสู่ระบบไม่สำเร็จ', `<div class="success-ic bad">${icon('x')}</div>`) ;
-    el.querySelector('.login').insertAdjacentHTML('beforeend', `<p class="muted">${esc(e.message)}</p><a class="btn primary block" href="#/login">${icon('qr')} สแกน QR Code อีกครั้ง</a>`);
+    el.querySelector('.login').insertAdjacentHTML('beforeend', `<p class="muted">${esc(e.message)}</p><button type="button" class="btn primary block lg" data-rescan>${icon('qr')} สแกน QR Code อีกครั้ง</button><a class="btn ghost block" href="#/">กลับหน้าแรก</a>`);
+    el.querySelector('[data-rescan]').onclick = async () => { const t = await scanQr(); if (!t) return; const q = parseStudentQr(t); if (q) location.hash = `#/q/${encodeURIComponent(q.id)}/${q.sig}`; else toast('ไม่พบ QR Code บัตรนักศึกษา', 'warning'); };
   } finally { enterBusy = false; }
 }
 export const qrEnter = {
