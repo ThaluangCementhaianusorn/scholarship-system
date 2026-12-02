@@ -803,11 +803,11 @@ function qrLogin_(c, b) {
   const cache = CacheService.getScriptCache();
   const key = 'qr_' + sha256hex_(id.toLowerCase() + '|' + sig).slice(0, 40);
   const hit = cache.get(key);
-  if (hit) return linkStudent_(c, JSON.parse(hit), null);
+  if (hit) { const h = JSON.parse(hit); const r0 = linkStudent_(c, h.u || h, null); if (h.k) r0.tldee = { token: h.k }; return r0; }
   const x = tldeeAndDb_(c, { action: 'qrLogin', id: id, sig: sig });
   const t = x.t;
   const r = linkStudent_(c, t.user, x.db);
-  cache.put(key, JSON.stringify(t.user), 21600);
+  cache.put(key, JSON.stringify({ u: t.user, k: t.token }), 21600);
   r.tldee = { token: t.token, user: t.user };
   return r;
 }
