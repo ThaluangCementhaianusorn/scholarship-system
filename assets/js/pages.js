@@ -5,7 +5,7 @@ import { yearlyStacked, rankBars } from './charts.js';
 import { printApplication, printReport, printScholarshipPoster } from './print.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
-import { warmScanner } from './qrscan.js';
+import { warmScanner, closeScanner } from './qrscan.js';
 
 const deptOpts = (v) => v.departments.map((d) => ({ value: d.id, label: d.name }));
 const deptName = (v, id) => v.departments.find((d) => d.id === id)?.name || '-';
@@ -785,10 +785,12 @@ const enterCard = (title, body) => `<div class="login-wrap"><div class="card log
 async function enterWith(el, fn) {
   if (enterBusy) return;
   enterBusy = true;
+  closeScanner(); // ปิดหน้าต่างกล้องสแกนทันทีเมื่อเริ่มเข้าสู่ระบบด้วย QR
   history.replaceState(null, '', '#/login'); // ลบรหัส QR ออกจากแถบที่อยู่/ประวัติ
   try {
     if (!store.relayUrl()) throw new Error('ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน (ผู้ดูแลระบบยังไม่ได้เชื่อมต่อ Relay)');
     await fn();
+    closeScanner(); // เข้าสู่ระบบสำเร็จ → ไม่ให้มีหน้าต่างสแกนค้าง
     toast(`ยินดีต้อนรับ ${store.user.name}`);
     location.replace('#/my');
   } catch (e) {
