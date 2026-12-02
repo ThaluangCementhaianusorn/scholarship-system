@@ -5,7 +5,7 @@ import { appVisible } from './ops.js';
 import { printApplication, printReport } from './print.js';
 import { store, hashPassword, newSalt } from './store.js';
 import { CONFIG } from './config.js';
-import { scanQr, parseStudentQr } from './qrscan.js';
+import { warmScanner } from './qrscan.js';
 
 const TABS = [
   ['', 'ภาพรวม', 'dashboard', 'staff'], ['applications', 'ใบสมัคร/พิจารณาทุน', 'clipboard', 'viewApps'], ['scholarships', 'ทุนการศึกษา', 'award', 'scholarships'],
@@ -104,7 +104,7 @@ function studentLoginBox() {
   const tl = store.tldeeAccount();
   return `<section class="stu-login">
     <div class="stu-head"><span class="stu-ic">${icon('qr')}</span><div><b>นักเรียน นักศึกษา</b><small>ใช้ QR Code บัตรนักศึกษา (บัตรเดียวกับระบบคนดีศรีท่าหลวง) — ดูทุนที่ได้รับและสมัครทุนได้ทันที</small></div></div>
-    <button type="button" class="btn primary block lg" id="qrLoginBtn" ${on ? '' : 'disabled'}>${icon('qr')} สแกน QR Code บัตรนักศึกษา</button>
+    <button type="button" class="btn primary block lg" id="qrLoginBtn" data-scan ${on ? '' : 'disabled'}>${icon('qr')} สแกน QR Code บัตรนักศึกษา</button>
     ${tl ? `<button type="button" class="btn ghost block" id="tldeeLoginBtn" ${on ? '' : 'disabled'}>${icon('shield')} ใช้บัญชีคนดีศรีท่าหลวง: ${esc(tl.user.name)}</button>` : ''}
     ${on ? '' : `<p class="hint">${icon('alert')} ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน — ผู้ดูแลระบบต้องเชื่อมต่อ Relay ก่อน</p>`}
   </section>
@@ -112,15 +112,7 @@ function studentLoginBox() {
 }
 function mountStudentLogin(el, go) {
   const busy = (b, on, html) => { b.disabled = on; if (html) b.innerHTML = html; };
-  const qb = $('#qrLoginBtn', el);
-  qb?.addEventListener('click', async () => {
-    const text = await scanQr();
-    if (!text) return;
-    const q = parseStudentQr(text);
-    if (!q) return toast('QR Code นี้ไม่ใช่บัตรนักศึกษา / บัตรระบบคนดีศรีท่าหลวง', 'warning');
-    // ปิดหน้าต่างสแกนแล้ว → ไปหน้า "กำลังเข้าสู่ระบบ" เต็มจอ → หน้าข้อมูลนักศึกษา (ทุนของฉัน)
-    location.hash = `#/q/${encodeURIComponent(q.id)}/${q.sig}`;
-  });
+  warmScanner();
   const tb = $('#tldeeLoginBtn', el);
   const tbHtml = tb?.innerHTML;
   tb?.addEventListener('click', async () => {
