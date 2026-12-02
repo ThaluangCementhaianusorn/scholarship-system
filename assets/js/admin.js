@@ -101,25 +101,13 @@ export const login = {
 // ----- นักเรียน นักศึกษา: สแกน QR Code บัตรนักศึกษา (บัตรเดียวกับระบบคนดีศรีท่าหลวง) -----
 function studentLoginBox() {
   const on = !!store.relayUrl();
-  const tl = store.tldeeAccount();
   return `<section class="stu-login">
-    <div class="stu-head"><span class="stu-ic">${icon('qr')}</span><div><b>นักเรียน นักศึกษา</b><small>ใช้ QR Code บัตรนักศึกษา (บัตรเดียวกับระบบคนดีศรีท่าหลวง) — ดูทุนที่ได้รับและสมัครทุนได้ทันที</small></div></div>
-    <button type="button" class="btn primary block lg" id="qrLoginBtn" data-scan ${on ? '' : 'disabled'}>${icon('qr')} สแกน QR Code บัตรนักศึกษา</button>
-    ${tl ? `<button type="button" class="btn ghost block" id="tldeeLoginBtn" ${on ? '' : 'disabled'}>${icon('shield')} ใช้บัญชีคนดีศรีท่าหลวง: ${esc(tl.user.name)}</button>` : ''}
-    ${on ? '' : `<p class="hint">${icon('alert')} ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน — ผู้ดูแลระบบต้องเชื่อมต่อ Relay ก่อน</p>`}
+    <div class="stu-head"><span class="stu-ic">${icon('qr')}</span><div><b>นักเรียน นักศึกษา</b><small>สแกน QR Code บัตรนักศึกษา (ใช้บัตรใบเดียวกับระบบคนดีศรีท่าหลวง) เพื่อเข้าสู่ระบบทุนการศึกษา — ดูทุนที่ได้รับและสมัครทุน</small></div></div>
+    <button type="button" class="btn primary block lg" id="qrLoginBtn" data-scan ${on ? '' : 'disabled'}>${icon('qr')} สแกน QR Code บัตรนักศึกษา</button>    ${on ? '' : `<p class="hint">${icon('alert')} ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน — ผู้ดูแลระบบต้องเชื่อมต่อ Relay ก่อน</p>`}
   </section>
   <div class="or"><span>บุคลากร / ผู้ดูแลระบบ</span></div>`;
 }
-function mountStudentLogin(el, go) {
-  const busy = (b, on, html) => { b.disabled = on; if (html) b.innerHTML = html; };
-  warmScanner();
-  const tb = $('#tldeeLoginBtn', el);
-  const tbHtml = tb?.innerHTML;
-  tb?.addEventListener('click', async () => {
-    busy(tb, true, `${icon('refresh', 'spin')} กำลังเข้าสู่ระบบ...`);
-    try { await store.loginTldee(); toast(`ยินดีต้อนรับ ${store.user.name}`); go(); } catch (e) { toast(e.message, 'critical'); busy(tb, false, tbHtml); }
-  });
-}
+function mountStudentLogin() { warmScanner(); }
 
 // ตั้งรหัสผ่านเข้าสู่ระบบ (สร้างกุญแจ) ให้ผู้ดูแลระบบ / หัวหน้างานครูที่ปรึกษาและการแนะแนว
 export function passwordSetup(userId) {
