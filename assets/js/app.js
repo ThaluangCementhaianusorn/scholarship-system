@@ -7,7 +7,7 @@ import * as A from './admin.js';
 
 const ROUTES = {
   '': P.dashboard, scholarships: P.scholarships, announcements: P.announcements, sponsors: P.sponsors,
-  recipients: P.recipients, apply: P.apply, track: P.track, qr: P.qr, login: A.login, my: P.my, account: P.account,
+  recipients: P.recipients, apply: P.apply, track: P.track, qr: P.qr, login: A.login, my: P.my, account: P.account, q: P.qrEnter, sso: P.sso,
   admin: A.overview, 'admin/applications': A.applications, 'admin/scholarships': A.adminScholarships,
   'admin/recipients': A.adminRecipients, 'admin/sponsors': A.adminSponsors, 'admin/announcements': A.adminAnnouncements,
   'admin/reports': A.reports, 'admin/settings': A.settings,
@@ -57,11 +57,12 @@ function drawChrome(key, v) {
   $('#brandName').textContent = v.institution?.schoolName || '';
   let personal = '';
   if (store.isStaff) personal = `<div class="nav-label">งานทุนการศึกษา (บุคลากร)</div><div class="nav-group">${A.adminTabs().map(([k, l, ic]) => link([`admin${k ? `/${k}` : ''}`, l, ic])).join('')}</div>`;
-  if (store.isStudent) personal = `<div class="nav-label">นักเรียน นักศึกษา</div><div class="nav-group">${link(['my', 'ใบสมัครของฉัน', 'file'])}</div>`;
+  if (store.isStudent) personal = `<div class="nav-label">นักเรียน นักศึกษา</div><div class="nav-group">${link(['my', 'ทุนของฉัน', 'award'])}</div>`;
+  if (!store.session) personal = `<div class="nav-label">นักเรียน นักศึกษา</div><div class="nav-group">${link(['login', 'สแกน QR บัตรนักศึกษา', 'qr'])}</div>`;
   if (store.session) personal += `<div class="nav-group">${link(['account', 'บัญชีของฉัน', 'user'])}</div>`;
   $('#nav').innerHTML = `<div class="nav-group">${NAV.map(link).join('')}</div>${personal}`;
   // แถบเมนูลัดด้านล่าง (มือถือ / จอแนวตั้ง)
-  const mine = store.isStaff ? ['admin', 'งานทุน', 'clipboard'] : store.isStudent ? ['my', 'ใบสมัคร', 'file'] : ['track', 'ติดตาม', 'search'];
+  const mine = store.isStaff ? ['admin', 'งานทุน', 'clipboard'] : store.isStudent ? ['my', 'ทุนของฉัน', 'award'] : ['login', 'สแกน QR', 'qr'];
   const tabs = [['', 'หน้าแรก', 'dashboard'], ['scholarships', 'ทุน', 'award'], ['announcements', 'ประกาศ', 'megaphone'], mine];
   const tabActive = (k) => (k === 'admin' ? key.startsWith('admin') : isActive(k));
   $('#tabbar').innerHTML = tabs.map(([k, l, ic]) => `<a href="#/${k}" class="${tabActive(k) ? 'active' : ''}"${tabActive(k) ? ' aria-current="page"' : ''}>${icon(ic)}<span>${l}</span></a>`).join('')
