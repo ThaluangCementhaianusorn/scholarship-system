@@ -926,3 +926,15 @@ h3 { font-size: 1.14rem; } h4 { font-size: 1.02rem; }
   #topLogin { padding-inline: 10px; }
   #topScan { margin-right: 0; white-space: nowrap; }
 }
+/* ===== ทะเบียนนักเรียน นักศึกษา / ครูที่ปรึกษา ===== */
+.reg-kpis { margin: 4px 0 16px; }
+.reg-kpis + .subtabs, .reg-kpis ~ .subtabs { margin-bottom: 14px; }
+.table tr.clickable { cursor: pointer; }
+.profile-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+.profile-head b { font-size: 1.1rem; }
+.profile-head .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dl.cols-2 { margin-bottom: 8px; }
+.modal h4 { display: flex; align-items: center; gap: 6px; margin: 18px 0 8px; }
+.modal h4 .ic { width: 18px; height: 18px; color: var(--primary); }
+.modal .kpis { margin-bottom: 8px; }
+@media (max-width: 640px) { .dl.cols-2 { grid-template-columns: 1fr; } .dl.cols-2 dt { margin-top: 6px; } }

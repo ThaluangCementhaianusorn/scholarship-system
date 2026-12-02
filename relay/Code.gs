@@ -268,7 +268,7 @@ function can(user, perm, extra) {
     case 'staff': return STAFF.includes(r);
     case 'viewApps': return ['director', 'deputy', 'guidance', 'depthead'].includes(r);
     case 'viewAllApps': return ['director', 'deputy', 'guidance'].includes(r);
-    case 'docCheck': case 'setStatus': case 'post': case 'manage': return r === 'guidance';
+    case 'docCheck': case 'setStatus': case 'post': case 'manage': case 'registry': return r === 'guidance';
     case 'reports': return STAFF.includes(r);
     case 'stage': {
       const st = STAGES.find((s) => s.key === (extra && extra.stage));
@@ -294,7 +294,7 @@ function num(v) { return v === '' || v == null || isNaN(Number(v)) ? '' : Number
 function signer(user, ctx) { return { by: user ? user.id : '', name: user ? user.name : 'ผู้สมัคร', position: user ? (user.position || (ROLES[user.role] || {}).label || '') : '', at: ctx.now }; }
 
 function ensureShape(db) {
-  for (const k of ['departments', 'sponsors', 'scholarships', 'announcements', 'recipients', 'applications', 'users', 'academicYears']) db[k] = db[k] || [];
+  for (const k of ['departments', 'sponsors', 'scholarships', 'announcements', 'recipients', 'applications', 'users', 'academicYears', 'students', 'advisors']) db[k] = db[k] || [];
   if (!db.categories || !db.categories.length) db.categories = DEFAULT_CATEGORIES.map((c) => Object.assign({}, c));
   db.officials = db.officials || {};
   db.loginKeys = db.loginKeys || [];
@@ -349,6 +349,42 @@ function cleanStudent(s0) {
     parentName: str(s0.parentName, 120), parentRelation: str(s0.parentRelation, 40), parentJob: str(s0.parentJob, 80),
     parentPhone: str(s0.parentPhone, 20), income: num(s0.income), siblings: num(s0.siblings),
   };
+}
+
+// ---------- ทะเบียนนักเรียน นักศึกษา / ครูที่ปรึกษา (ฐานข้อมูลของระบบทุนเอง คัดลอกจากระบบคนดีศรีท่าหลวงได้) ----------
+const REG_ID = /^[0-9A-Za-z\-_.]{2,20}$/;
+const lc = (s) => String(s || '').toLowerCase();
+function regAdvisor(a) {
+  a = a || {};
+  const id = str(a.id, 20);
+  if (!REG_ID.test(id)) return null;
+  return { id, name: str(a.name, 120), departmentId: str(a.departmentId, 40), dept: str(a.dept, 80), phone: str(a.phone, 20), email: str(a.email, 120), active: a.active !== false };
+}
+function regStudent(s) {
+  s = s || {};
+  const id = str(s.id, 20);
+  if (!REG_ID.test(id)) return null;
+  const level = ['ปวช.', 'ปวส.'].includes(s.level) ? s.level : '';
+  return {
+    id, name: str(s.name, 120), level, classYear: str(s.classYear, 2).replace(/\D/g, ''), departmentId: str(s.departmentId, 40), dept: str(s.dept, 80),
+    advisorId: str(s.advisorId, 20), phone: str(s.phone, 20), email: str(s.email, 120), note: str(s.note, 500), active: s.active !== false,
+    qrHash: /^[0-9a-f]{64}$/.test(s.qrHash || '') ? s.qrHash : '',
+  };
+}
+// รวมข้อมูลใหม่ทับข้อมูลเดิมเฉพาะช่องที่มีค่า (ไม่ลบข้อมูลเดิมด้วยช่องว่าง)
+function mergeReg(ex, x, ctx) {
+  for (const k of Object.keys(x)) if (k !== 'id' && x[k] !== '' && x[k] != null) ex[k] = x[k];
+  ex.updatedAt = ctx.now;
+  return ex;
+}
+function advisorByName(db, name, ctx, src) {
+  const n = str(name, 120).replace(/\s+/g, ' ');
+  if (!n) return '';
+  const hit = db.advisors.find((a) => lc(a.id) === lc(n) || a.name.replace(/\s+/g, ' ') === n);
+  if (hit) return hit.id;
+  const a = { id: 't' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), name: n, departmentId: '', dept: '', phone: '', email: '', active: true, src, createdAt: ctx.now };
+  db.advisors.push(a);
+  return a.id;
 }
 
 /**
@@ -449,6 +485,67 @@ function applyOp(db, user, op, ctx) {
       }
       return { added, updated };
     }
+    // ---------- ทะเบียนนักเรียน นักศึกษา / ครูที่ปรึกษา ----------
+    case 'importRegistry': {
+      if (!can(user, 'registry')) deny();
+      const src = ['tldee', 'file', 'users'].includes(p.source) ? p.source : 'file';
+      const res = { students: { added: 0, updated: 0 }, advisors: { added: 0, updated: 0 }, skipped: 0 };
+      const advIdx = new Map(db.advisors.map((a) => [lc(a.id), a]));
+      for (const a0 of (p.advisors || []).slice(0, 3000)) {
+        const a = regAdvisor(a0); if (!a) { res.skipped++; continue; }
+        const ex = advIdx.get(lc(a.id));
+        if (ex) { mergeReg(ex, a, ctx); res.advisors.updated++; }
+        else { Object.assign(a, { src, createdAt: ctx.now }); db.advisors.push(a); advIdx.set(lc(a.id), a); res.advisors.added++; }
+      }
+      const stIdx = new Map(db.students.map((s) => [lc(s.id), s]));
+      for (const s0 of (p.students || []).slice(0, 20000)) {
+        const s = regStudent(s0); if (!s) { res.skipped++; continue; }
+        if (!s.advisorId && s0.advisorName) s.advisorId = advisorByName(db, s0.advisorName, ctx, src);
+        else if (s.advisorId && !db.advisors.some((a) => lc(a.id) === lc(s.advisorId))) s.advisorId = s0.advisorName ? advisorByName(db, s0.advisorName, ctx, src) : '';
+        const ex = stIdx.get(lc(s.id));
+        if (ex) { if (!s.name && !s.level) { res.skipped++; continue; } mergeReg(ex, s, ctx); if (s0.active === false) ex.active = false; res.students.updated++; }
+        else { Object.assign(s, { src, createdAt: ctx.now }); db.students.push(s); stIdx.set(lc(s.id), s); res.students.added++; }
+      }
+      db.meta.registry = Object.assign({}, db.meta.registry, { [src + 'At']: ctx.now, by: user ? user.name : '' });
+      return res;
+    }
+    case 'saveStudent': {
+      if (!can(user, 'registry')) deny();
+      const s = regStudent(p.student);
+      if (!s) deny('รหัสนักศึกษาต้องเป็นตัวเลข/อักษรอังกฤษ 2–20 ตัว');
+      if (!s.name) deny('กรุณากรอกชื่อ-สกุล');
+      const ex = db.students.find((x) => lc(x.id) === lc(s.id));
+      if (p.isNew && ex) deny('รหัสนักศึกษานี้มีในทะเบียนแล้ว');
+      if (s.advisorId && !db.advisors.some((a) => a.id === s.advisorId)) deny('ไม่พบครูที่ปรึกษา');
+      if (ex) { const keep = ex.qrHash; Object.assign(ex, s, { qrHash: s.qrHash || keep, updatedAt: ctx.now }); return ex; }
+      Object.assign(s, { src: 'manual', createdAt: ctx.now });
+      db.students.push(s);
+      return s;
+    }
+    case 'deleteStudent': {
+      if (!can(user, 'registry')) deny();
+      db.students = db.students.filter((x) => x.id !== p.id);
+      return true;
+    }
+    case 'saveAdvisor': {
+      if (!can(user, 'registry')) deny();
+      const a = regAdvisor(Object.assign({}, p.advisor, { id: (p.advisor && p.advisor.id) || ('t' + Date.now().toString(36)) }));
+      if (!a) deny('รหัสครูต้องเป็นตัวเลข/อักษรอังกฤษ 2–20 ตัว');
+      if (!a.name) deny('กรุณากรอกชื่อ-สกุล');
+      const ex = db.advisors.find((x) => lc(x.id) === lc(a.id));
+      if (p.isNew && ex) deny('รหัสครูนี้มีอยู่แล้ว');
+      if (ex) { Object.assign(ex, a, { updatedAt: ctx.now }); return ex; }
+      Object.assign(a, { src: 'manual', createdAt: ctx.now });
+      db.advisors.push(a);
+      return a;
+    }
+    case 'deleteAdvisor': {
+      if (!can(user, 'registry')) deny();
+      db.students.forEach((s) => { if (s.advisorId === p.id) s.advisorId = ''; });
+      db.advisors = db.advisors.filter((x) => x.id !== p.id);
+      return true;
+    }
+
     case 'myProfile': {
       if (!user) deny();
       const me = db.users.find((x) => x.id === user.id); if (!me) deny('ไม่พบบัญชี');
@@ -548,7 +645,9 @@ function dbForUser(db, user) {
     });
     return { mine: db.applications.filter((a) => appVisible(user, a)), awards, me: users.find((u) => u.id === user.id) };
   }
-  const out = Object.assign({}, db, { users });
+  // ทะเบียนนักศึกษา: ไม่ส่งข้อมูลตรวจบัตร QR (qrHash) ออกนอกเซิร์ฟเวอร์ / เฉพาะผู้มีสิทธิ์ดูทะเบียน
+  const students = can(user, 'registry') ? db.students.map((s) => { const o = Object.assign({}, s); delete o.qrHash; o.qr = !!s.qrHash; return o; }) : [];
+  const out = Object.assign({}, db, { users, students, advisors: can(user, 'registry') ? db.advisors : [] });
   if (!can(user, 'viewAllApps')) out.applications = db.applications.filter((a) => appVisible(user, a));
   return out;
 }
@@ -764,20 +863,45 @@ function deptOf_(db, name) {
     || db.departments.find(function (d) { const k = key(d.name); return k && (k.indexOf(n) >= 0 || n.indexOf(k) >= 0); });
   return hit ? hit.id : '';
 }
-// ผูกบัญชีนักศึกษาจากข้อมูลระบบคนดีศรีท่าหลวง (สร้างบัญชีใหม่ถ้ายังไม่มี / เติมข้อมูลที่ว่าง)
-function linkStudent_(c, tu, db0) {
+// ทะเบียนนักศึกษาในระบบทุน (db.students) — ใช้ตรวจบัตร QR ได้ทันทีโดยไม่ต้องรอเซิร์ฟเวอร์ระบบคนดีศรีท่าหลวง
+function qrHash_(id, sig) { return sha256hex_(String(id).toLowerCase() + '|' + String(sig).toLowerCase()); }
+function regFind_(db, sid) { const k = String(sid).toLowerCase(); return (db.students || []).find(function (s) { return String(s.id).toLowerCase() === k; }); }
+function regAsTldee_(db, s) {
+  const dep = (db.departments || []).find(function (d) { return d.id === s.departmentId; });
+  return { id: s.id, name: s.name, role: 'student', level: (s.level || '') + (s.classYear || ''), dept: dep ? dep.name : (s.dept || ''), departmentId: s.departmentId || '', active: s.active !== false };
+}
+// บันทึก/ปรับปรุงทะเบียนจากข้อมูลที่ระบบคนดีศรีท่าหลวงยืนยันแล้ว (รวมข้อมูลตรวจบัตร QR)
+function regLearn_(d, tu, hash, lv, dep) {
+  const now = new Date().toISOString();
+  let s = regFind_(d, tu.id);
+  if (!s) { s = { id: String(tu.id), name: String(tu.name || '').slice(0, 120), level: lv.level, classYear: lv.classYear, departmentId: dep, dept: String(tu.dept || '').slice(0, 80), advisorId: '', phone: '', email: '', note: '', active: true, src: 'tldee', createdAt: now }; d.students.push(s); }
+  if (hash) s.qrHash = hash;
+  if (!s.name && tu.name) s.name = String(tu.name).slice(0, 120);
+  if (!s.level && lv.level) { s.level = lv.level; s.classYear = s.classYear || lv.classYear; }
+  if (!s.departmentId && dep) s.departmentId = dep;
+  if (tu.advisorId && !s.advisorId && (d.advisors || []).some(function (a) { return a.id === tu.advisorId; })) s.advisorId = String(tu.advisorId);
+  s.updatedAt = now;
+}
+
+// ผูกบัญชีนักศึกษาจากข้อมูลระบบคนดีศรีท่าหลวง / ทะเบียนนักศึกษา (สร้างบัญชีใหม่ถ้ายังไม่มี / เติมข้อมูลที่ว่าง)
+// opt.hash = ข้อมูลตรวจบัตร QR ที่ยืนยันกับระบบคนดีศรีท่าหลวงแล้ว → เก็บลงทะเบียน (สแกนครั้งถัดไปเร็วขึ้น)
+function linkStudent_(c, tu, db0, opt) {
+  opt = opt || {};
   if (!tu || tu.role !== 'student') fail_('บัญชีนี้ไม่ใช่บัญชีนักเรียน นักศึกษา', 403);
   if (tu.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
   const sid = String(tu.id || '').trim();
   if (!/^[0-9A-Za-z\-_.]{2,20}$/.test(sid)) fail_('รหัสนักศึกษาไม่ถูกต้อง', 400);
   let db = db0 || readDb_(c).db;
   const lv = levelOf_(tu.level);
-  const dep = deptOf_(db, tu.dept);
+  const dep = tu.departmentId || deptOf_(db, tu.dept);
   let u = db.users.find(function (x) { return x.username === sid; });
   if (u && u.role !== 'student') fail_('รหัสนี้เป็นบัญชีบุคลากร กรุณาเข้าสู่ระบบด้วยรหัสผ่าน', 403);
   if (u && u.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
-  if (!u || (!u.name && tu.name) || (!u.level && lv.level) || (!u.departmentId && dep)) {
+  const reg = regFind_(db, sid);
+  const needReg = opt.learn && (!reg || (opt.hash && reg.qrHash !== opt.hash) || (!reg.advisorId && tu.advisorId));
+  if (!u || (!u.name && tu.name) || (!u.level && lv.level) || (!u.departmentId && dep) || needReg) {
     const r = commit_(c, function (d) {
+      if (opt.learn) regLearn_(d, tu, opt.hash, lv, dep);
       let me = d.users.find(function (x) { return x.username === sid; });
       if (!me) {
         me = { id: newId('u'), createdAt: new Date().toISOString(), username: sid, name: String(tu.name || '').slice(0, 120), role: 'student', level: lv.level, classYear: lv.classYear, departmentId: dep, position: 'นักเรียน นักศึกษา', active: true, source: 'tldee' };
@@ -799,14 +923,25 @@ function qrLogin_(c, b) {
   const id = String(b.id || '').trim();
   const sig = String(b.sig || '').trim().toLowerCase();
   if (!/^[0-9A-Za-z\-_.]{2,20}$/.test(id) || !/^[0-9a-f]{12}$/.test(sig)) fail_('QR Code ไม่ถูกต้อง', 401);
-  // บัตรที่ตรวจผ่านแล้วจำไว้ 6 ชั่วโมง → สแกนครั้งถัดไปไม่ต้องรอเซิร์ฟเวอร์ TLDee (เร็วขึ้นมาก)
+  const hash = qrHash_(id, sig);
   const cache = CacheService.getScriptCache();
-  const key = 'qr_' + sha256hex_(id.toLowerCase() + '|' + sig).slice(0, 40);
+  const key = 'qr_' + hash.slice(0, 40);
   const hit = cache.get(key);
-  if (hit) { const h = JSON.parse(hit); const r0 = linkStudent_(c, h.u || h, null); if (h.k) r0.tldee = { token: h.k }; return r0; }
-  const x = tldeeAndDb_(c, { action: 'qrLogin', id: id, sig: sig });
-  const t = x.t;
-  const r = linkStudent_(c, t.user, x.db);
+  const h = hit ? JSON.parse(hit) : null;
+  // 1) ทะเบียนนักศึกษาของระบบทุน (คัดลอกจากระบบคนดีศรีท่าหลวง) → ตรวจบัตรได้ทันที ไม่ต้องรอเซิร์ฟเวอร์ภายนอก
+  const db = readDb_(c).db;
+  const reg = regFind_(db, id);
+  if (reg && reg.qrHash && reg.qrHash === hash) {
+    if (reg.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
+    const r1 = linkStudent_(c, regAsTldee_(db, reg), db);
+    if (h && h.k) r1.tldee = { token: h.k };
+    return r1;
+  }
+  // 2) บัตรที่ตรวจผ่านแล้วจำไว้ 6 ชั่วโมง
+  if (h) { const r0 = linkStudent_(c, h.u || h, db, { learn: true, hash: hash }); if (h.k) r0.tldee = { token: h.k }; return r0; }
+  // 3) ตรวจกับระบบคนดีศรีท่าหลวง แล้วบันทึกลงทะเบียน (ครั้งถัดไปเร็วขึ้น)
+  const t = tldee_(c, { action: 'qrLogin', id: id, sig: sig });
+  const r = linkStudent_(c, t.user, db, { learn: true, hash: hash });
   cache.put(key, JSON.stringify({ u: t.user, k: t.token }), 21600);
   r.tldee = { token: t.token, user: t.user };
   return r;
@@ -817,7 +952,7 @@ function tldeeLogin_(c, b) {
   if (!token || token.length > 300) fail_('กรุณาเข้าสู่ระบบคนดีศรีท่าหลวงก่อน', 401);
   const x = tldeeAndDb_(c, { action: 'me', token: token });
   const me = x.t;
-  const r = linkStudent_(c, me, x.db);
+  const r = linkStudent_(c, me, x.db, { learn: true });
   r.tldee = { token: token, user: me };
   return r;
 }

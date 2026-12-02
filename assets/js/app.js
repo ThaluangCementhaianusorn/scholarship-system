@@ -4,6 +4,7 @@ import { destroyAll } from './charts.js';
 import { ROLES } from './model.js';
 import * as P from './pages.js';
 import * as A from './admin.js';
+import { registry } from './registry.js';
 import { startStudentScan, closeScanner } from './qrscan.js';
 
 const ROUTES = {
@@ -11,7 +12,7 @@ const ROUTES = {
   recipients: P.recipients, apply: P.apply, track: P.track, qr: P.qr, login: A.login, my: P.my, account: P.account, q: P.qrEnter, sso: P.sso,
   admin: A.overview, 'admin/applications': A.applications, 'admin/scholarships': A.adminScholarships,
   'admin/recipients': A.adminRecipients, 'admin/sponsors': A.adminSponsors, 'admin/announcements': A.adminAnnouncements,
-  'admin/reports': A.reports, 'admin/settings': A.settings,
+  'admin/reports': A.reports, 'admin/settings': A.settings, 'admin/registry': registry,
 };
 const NAV = [
   ['', 'แดชบอร์ด', 'dashboard'], ['scholarships', 'ทุนการศึกษา', 'award'], ['announcements', 'ประกาศประชาสัมพันธ์', 'megaphone'],

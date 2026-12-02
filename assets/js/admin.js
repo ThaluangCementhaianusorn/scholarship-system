@@ -9,11 +9,11 @@ import { warmScanner } from './qrscan.js';
 
 const TABS = [
   ['', 'ภาพรวม', 'dashboard', 'staff'], ['applications', 'ใบสมัคร/พิจารณาทุน', 'clipboard', 'viewApps'], ['scholarships', 'ทุนการศึกษา', 'award', 'scholarships'],
-  ['recipients', 'ผู้รับทุน', 'users', 'recipients'], ['sponsors', 'แหล่งทุน', 'building', 'sponsors'], ['announcements', 'ประกาศ', 'megaphone', 'announcements'],
+  ['recipients', 'ผู้รับทุน', 'users', 'recipients'], ['registry', 'ทะเบียนนักศึกษา/ครูที่ปรึกษา', 'graduation', 'registry'], ['sponsors', 'แหล่งทุน', 'building', 'sponsors'], ['announcements', 'ประกาศ', 'megaphone', 'announcements'],
   ['reports', 'รายงาน PDF', 'printer', 'reports'], ['settings', 'ตั้งค่าระบบ', 'settings', 'admin'],
 ];
 export const adminTabs = () => TABS.filter((t) => store.can(t[3]));
-const opt = (value, label, cur) => `<option value="${esc(value)}" ${String(cur) === String(value) ? 'selected' : ''}>${esc(label)}</option>`;
+export const opt = (value, label, cur) => `<option value="${esc(value)}" ${String(cur) === String(value) ? 'selected' : ''}>${esc(label)}</option>`;
 const db = () => store.db;
 const deptName = (id) => db().departments.find((d) => d.id === id)?.name || '-';
 const spName = (id) => db().sponsors.find((d) => d.id === id)?.name || '-';
@@ -22,11 +22,11 @@ const catName = (id) => db().categories.find((c) => c.id === id)?.name || '';
 const fullName = (st = {}) => `${st.prefix || ''}${st.firstName || ''} ${st.lastName || ''}`.trim();
 const rerender = () => window.dispatchEvent(new Event('rerender'));
 const uploadImg = (f) => store.uploadPublicImage(f, 'posters');
-async function run(type, payload, msg, ok = 'บันทึกเรียบร้อย') {
+export async function run(type, payload, msg, ok = 'บันทึกเรียบร้อย') {
   try { const r = await store.op(type, payload, msg); toast(ok); return r ?? true; } catch (e) { toast(e.message, 'critical'); return false; }
 }
 
-function shell(tab, inner) {
+export function shell(tab, inner) {
   return `<header class="page-head"><div><span class="eyebrow">${icon('shield')} ${esc(ROLES[store.user.role]?.label)} · ${esc(store.user.name)}</span><h1>${esc(TABS.find((t) => t[0] === tab)?.[1] || '')}</h1></div>
     ${store.can('docCheck') ? `<div class="head-actions"><a class="btn ghost" href="#/scholarships">${icon('filePlus')} บันทึกใบสมัครแทนนักศึกษา</a></div>` : ''}</header>
   <nav class="tabs" aria-label="เมนูบุคลากร">${adminTabs().map(([k, l, ic]) => `<a href="#/admin${k ? `/${k}` : ''}" class="${k === tab ? 'active' : ''}">${icon(ic)}<span>${l}</span></a>`).join('')}</nav>
@@ -232,7 +232,7 @@ function progressDots(a) {
 
 function meWithSig() { return (store.view()?.users || []).find((u) => u.id === store.user.id); }
 
-function appDetail(id) {
+export function appDetail(id) {
   const a = db().applications.find((x) => x.id === id);
   if (!a) return;
   const v = store.view();
@@ -810,7 +810,7 @@ function download(name, text, type) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-function downloadCSV(name, head, rows) {
+export function downloadCSV(name, head, rows) {
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   download(name, `﻿${[head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}`, 'text/csv;charset=utf-8');
 }

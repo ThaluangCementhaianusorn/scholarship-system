@@ -22,7 +22,7 @@ export function can(user, perm, extra) {
     case 'staff': return STAFF.includes(r);
     case 'viewApps': return ['director', 'deputy', 'guidance', 'depthead'].includes(r);
     case 'viewAllApps': return ['director', 'deputy', 'guidance'].includes(r);
-    case 'docCheck': case 'setStatus': case 'post': case 'manage': return r === 'guidance';
+    case 'docCheck': case 'setStatus': case 'post': case 'manage': case 'registry': return r === 'guidance';
     case 'reports': return STAFF.includes(r);
     case 'stage': {
       const st = STAGES.find((s) => s.key === (extra && extra.stage));
@@ -48,7 +48,7 @@ function num(v) { return v === '' || v == null || isNaN(Number(v)) ? '' : Number
 function signer(user, ctx) { return { by: user ? user.id : '', name: user ? user.name : 'ผู้สมัคร', position: user ? (user.position || (ROLES[user.role] || {}).label || '') : '', at: ctx.now }; }
 
 export function ensureShape(db) {
-  for (const k of ['departments', 'sponsors', 'scholarships', 'announcements', 'recipients', 'applications', 'users', 'academicYears']) db[k] = db[k] || [];
+  for (const k of ['departments', 'sponsors', 'scholarships', 'announcements', 'recipients', 'applications', 'users', 'academicYears', 'students', 'advisors']) db[k] = db[k] || [];
   if (!db.categories || !db.categories.length) db.categories = DEFAULT_CATEGORIES.map((c) => Object.assign({}, c));
   db.officials = db.officials || {};
   db.loginKeys = db.loginKeys || [];
@@ -103,6 +103,42 @@ function cleanStudent(s0) {
     parentName: str(s0.parentName, 120), parentRelation: str(s0.parentRelation, 40), parentJob: str(s0.parentJob, 80),
     parentPhone: str(s0.parentPhone, 20), income: num(s0.income), siblings: num(s0.siblings),
   };
+}
+
+// ---------- ทะเบียนนักเรียน นักศึกษา / ครูที่ปรึกษา (ฐานข้อมูลของระบบทุนเอง คัดลอกจากระบบคนดีศรีท่าหลวงได้) ----------
+const REG_ID = /^[0-9A-Za-z\-_.]{2,20}$/;
+const lc = (s) => String(s || '').toLowerCase();
+function regAdvisor(a) {
+  a = a || {};
+  const id = str(a.id, 20);
+  if (!REG_ID.test(id)) return null;
+  return { id, name: str(a.name, 120), departmentId: str(a.departmentId, 40), dept: str(a.dept, 80), phone: str(a.phone, 20), email: str(a.email, 120), active: a.active !== false };
+}
+function regStudent(s) {
+  s = s || {};
+  const id = str(s.id, 20);
+  if (!REG_ID.test(id)) return null;
+  const level = ['ปวช.', 'ปวส.'].includes(s.level) ? s.level : '';
+  return {
+    id, name: str(s.name, 120), level, classYear: str(s.classYear, 2).replace(/\D/g, ''), departmentId: str(s.departmentId, 40), dept: str(s.dept, 80),
+    advisorId: str(s.advisorId, 20), phone: str(s.phone, 20), email: str(s.email, 120), note: str(s.note, 500), active: s.active !== false,
+    qrHash: /^[0-9a-f]{64}$/.test(s.qrHash || '') ? s.qrHash : '',
+  };
+}
+// รวมข้อมูลใหม่ทับข้อมูลเดิมเฉพาะช่องที่มีค่า (ไม่ลบข้อมูลเดิมด้วยช่องว่าง)
+function mergeReg(ex, x, ctx) {
+  for (const k of Object.keys(x)) if (k !== 'id' && x[k] !== '' && x[k] != null) ex[k] = x[k];
+  ex.updatedAt = ctx.now;
+  return ex;
+}
+function advisorByName(db, name, ctx, src) {
+  const n = str(name, 120).replace(/\s+/g, ' ');
+  if (!n) return '';
+  const hit = db.advisors.find((a) => lc(a.id) === lc(n) || a.name.replace(/\s+/g, ' ') === n);
+  if (hit) return hit.id;
+  const a = { id: 't' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), name: n, departmentId: '', dept: '', phone: '', email: '', active: true, src, createdAt: ctx.now };
+  db.advisors.push(a);
+  return a.id;
 }
 
 /**
@@ -203,6 +239,67 @@ export function applyOp(db, user, op, ctx) {
       }
       return { added, updated };
     }
+    // ---------- ทะเบียนนักเรียน นักศึกษา / ครูที่ปรึกษา ----------
+    case 'importRegistry': {
+      if (!can(user, 'registry')) deny();
+      const src = ['tldee', 'file', 'users'].includes(p.source) ? p.source : 'file';
+      const res = { students: { added: 0, updated: 0 }, advisors: { added: 0, updated: 0 }, skipped: 0 };
+      const advIdx = new Map(db.advisors.map((a) => [lc(a.id), a]));
+      for (const a0 of (p.advisors || []).slice(0, 3000)) {
+        const a = regAdvisor(a0); if (!a) { res.skipped++; continue; }
+        const ex = advIdx.get(lc(a.id));
+        if (ex) { mergeReg(ex, a, ctx); res.advisors.updated++; }
+        else { Object.assign(a, { src, createdAt: ctx.now }); db.advisors.push(a); advIdx.set(lc(a.id), a); res.advisors.added++; }
+      }
+      const stIdx = new Map(db.students.map((s) => [lc(s.id), s]));
+      for (const s0 of (p.students || []).slice(0, 20000)) {
+        const s = regStudent(s0); if (!s) { res.skipped++; continue; }
+        if (!s.advisorId && s0.advisorName) s.advisorId = advisorByName(db, s0.advisorName, ctx, src);
+        else if (s.advisorId && !db.advisors.some((a) => lc(a.id) === lc(s.advisorId))) s.advisorId = s0.advisorName ? advisorByName(db, s0.advisorName, ctx, src) : '';
+        const ex = stIdx.get(lc(s.id));
+        if (ex) { if (!s.name && !s.level) { res.skipped++; continue; } mergeReg(ex, s, ctx); if (s0.active === false) ex.active = false; res.students.updated++; }
+        else { Object.assign(s, { src, createdAt: ctx.now }); db.students.push(s); stIdx.set(lc(s.id), s); res.students.added++; }
+      }
+      db.meta.registry = Object.assign({}, db.meta.registry, { [src + 'At']: ctx.now, by: user ? user.name : '' });
+      return res;
+    }
+    case 'saveStudent': {
+      if (!can(user, 'registry')) deny();
+      const s = regStudent(p.student);
+      if (!s) deny('รหัสนักศึกษาต้องเป็นตัวเลข/อักษรอังกฤษ 2–20 ตัว');
+      if (!s.name) deny('กรุณากรอกชื่อ-สกุล');
+      const ex = db.students.find((x) => lc(x.id) === lc(s.id));
+      if (p.isNew && ex) deny('รหัสนักศึกษานี้มีในทะเบียนแล้ว');
+      if (s.advisorId && !db.advisors.some((a) => a.id === s.advisorId)) deny('ไม่พบครูที่ปรึกษา');
+      if (ex) { const keep = ex.qrHash; Object.assign(ex, s, { qrHash: s.qrHash || keep, updatedAt: ctx.now }); return ex; }
+      Object.assign(s, { src: 'manual', createdAt: ctx.now });
+      db.students.push(s);
+      return s;
+    }
+    case 'deleteStudent': {
+      if (!can(user, 'registry')) deny();
+      db.students = db.students.filter((x) => x.id !== p.id);
+      return true;
+    }
+    case 'saveAdvisor': {
+      if (!can(user, 'registry')) deny();
+      const a = regAdvisor(Object.assign({}, p.advisor, { id: (p.advisor && p.advisor.id) || ('t' + Date.now().toString(36)) }));
+      if (!a) deny('รหัสครูต้องเป็นตัวเลข/อักษรอังกฤษ 2–20 ตัว');
+      if (!a.name) deny('กรุณากรอกชื่อ-สกุล');
+      const ex = db.advisors.find((x) => lc(x.id) === lc(a.id));
+      if (p.isNew && ex) deny('รหัสครูนี้มีอยู่แล้ว');
+      if (ex) { Object.assign(ex, a, { updatedAt: ctx.now }); return ex; }
+      Object.assign(a, { src: 'manual', createdAt: ctx.now });
+      db.advisors.push(a);
+      return a;
+    }
+    case 'deleteAdvisor': {
+      if (!can(user, 'registry')) deny();
+      db.students.forEach((s) => { if (s.advisorId === p.id) s.advisorId = ''; });
+      db.advisors = db.advisors.filter((x) => x.id !== p.id);
+      return true;
+    }
+
     case 'myProfile': {
       if (!user) deny();
       const me = db.users.find((x) => x.id === user.id); if (!me) deny('ไม่พบบัญชี');
@@ -302,7 +399,9 @@ export function dbForUser(db, user) {
     });
     return { mine: db.applications.filter((a) => appVisible(user, a)), awards, me: users.find((u) => u.id === user.id) };
   }
-  const out = Object.assign({}, db, { users });
+  // ทะเบียนนักศึกษา: ไม่ส่งข้อมูลตรวจบัตร QR (qrHash) ออกนอกเซิร์ฟเวอร์ / เฉพาะผู้มีสิทธิ์ดูทะเบียน
+  const students = can(user, 'registry') ? db.students.map((s) => { const o = Object.assign({}, s); delete o.qrHash; o.qr = !!s.qrHash; return o; }) : [];
+  const out = Object.assign({}, db, { users, students, advisors: can(user, 'registry') ? db.advisors : [] });
   if (!can(user, 'viewAllApps')) out.applications = db.applications.filter((a) => appVisible(user, a));
   return out;
 }

@@ -207,20 +207,45 @@ function deptOf_(db, name) {
     || db.departments.find(function (d) { const k = key(d.name); return k && (k.indexOf(n) >= 0 || n.indexOf(k) >= 0); });
   return hit ? hit.id : '';
 }
-// ผูกบัญชีนักศึกษาจากข้อมูลระบบคนดีศรีท่าหลวง (สร้างบัญชีใหม่ถ้ายังไม่มี / เติมข้อมูลที่ว่าง)
-function linkStudent_(c, tu, db0) {
+// ทะเบียนนักศึกษาในระบบทุน (db.students) — ใช้ตรวจบัตร QR ได้ทันทีโดยไม่ต้องรอเซิร์ฟเวอร์ระบบคนดีศรีท่าหลวง
+function qrHash_(id, sig) { return sha256hex_(String(id).toLowerCase() + '|' + String(sig).toLowerCase()); }
+function regFind_(db, sid) { const k = String(sid).toLowerCase(); return (db.students || []).find(function (s) { return String(s.id).toLowerCase() === k; }); }
+function regAsTldee_(db, s) {
+  const dep = (db.departments || []).find(function (d) { return d.id === s.departmentId; });
+  return { id: s.id, name: s.name, role: 'student', level: (s.level || '') + (s.classYear || ''), dept: dep ? dep.name : (s.dept || ''), departmentId: s.departmentId || '', active: s.active !== false };
+}
+// บันทึก/ปรับปรุงทะเบียนจากข้อมูลที่ระบบคนดีศรีท่าหลวงยืนยันแล้ว (รวมข้อมูลตรวจบัตร QR)
+function regLearn_(d, tu, hash, lv, dep) {
+  const now = new Date().toISOString();
+  let s = regFind_(d, tu.id);
+  if (!s) { s = { id: String(tu.id), name: String(tu.name || '').slice(0, 120), level: lv.level, classYear: lv.classYear, departmentId: dep, dept: String(tu.dept || '').slice(0, 80), advisorId: '', phone: '', email: '', note: '', active: true, src: 'tldee', createdAt: now }; d.students.push(s); }
+  if (hash) s.qrHash = hash;
+  if (!s.name && tu.name) s.name = String(tu.name).slice(0, 120);
+  if (!s.level && lv.level) { s.level = lv.level; s.classYear = s.classYear || lv.classYear; }
+  if (!s.departmentId && dep) s.departmentId = dep;
+  if (tu.advisorId && !s.advisorId && (d.advisors || []).some(function (a) { return a.id === tu.advisorId; })) s.advisorId = String(tu.advisorId);
+  s.updatedAt = now;
+}
+
+// ผูกบัญชีนักศึกษาจากข้อมูลระบบคนดีศรีท่าหลวง / ทะเบียนนักศึกษา (สร้างบัญชีใหม่ถ้ายังไม่มี / เติมข้อมูลที่ว่าง)
+// opt.hash = ข้อมูลตรวจบัตร QR ที่ยืนยันกับระบบคนดีศรีท่าหลวงแล้ว → เก็บลงทะเบียน (สแกนครั้งถัดไปเร็วขึ้น)
+function linkStudent_(c, tu, db0, opt) {
+  opt = opt || {};
   if (!tu || tu.role !== 'student') fail_('บัญชีนี้ไม่ใช่บัญชีนักเรียน นักศึกษา', 403);
   if (tu.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
   const sid = String(tu.id || '').trim();
   if (!/^[0-9A-Za-z\-_.]{2,20}$/.test(sid)) fail_('รหัสนักศึกษาไม่ถูกต้อง', 400);
   let db = db0 || readDb_(c).db;
   const lv = levelOf_(tu.level);
-  const dep = deptOf_(db, tu.dept);
+  const dep = tu.departmentId || deptOf_(db, tu.dept);
   let u = db.users.find(function (x) { return x.username === sid; });
   if (u && u.role !== 'student') fail_('รหัสนี้เป็นบัญชีบุคลากร กรุณาเข้าสู่ระบบด้วยรหัสผ่าน', 403);
   if (u && u.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
-  if (!u || (!u.name && tu.name) || (!u.level && lv.level) || (!u.departmentId && dep)) {
+  const reg = regFind_(db, sid);
+  const needReg = opt.learn && (!reg || (opt.hash && reg.qrHash !== opt.hash) || (!reg.advisorId && tu.advisorId));
+  if (!u || (!u.name && tu.name) || (!u.level && lv.level) || (!u.departmentId && dep) || needReg) {
     const r = commit_(c, function (d) {
+      if (opt.learn) regLearn_(d, tu, opt.hash, lv, dep);
       let me = d.users.find(function (x) { return x.username === sid; });
       if (!me) {
         me = { id: newId('u'), createdAt: new Date().toISOString(), username: sid, name: String(tu.name || '').slice(0, 120), role: 'student', level: lv.level, classYear: lv.classYear, departmentId: dep, position: 'นักเรียน นักศึกษา', active: true, source: 'tldee' };
@@ -242,14 +267,25 @@ function qrLogin_(c, b) {
   const id = String(b.id || '').trim();
   const sig = String(b.sig || '').trim().toLowerCase();
   if (!/^[0-9A-Za-z\-_.]{2,20}$/.test(id) || !/^[0-9a-f]{12}$/.test(sig)) fail_('QR Code ไม่ถูกต้อง', 401);
-  // บัตรที่ตรวจผ่านแล้วจำไว้ 6 ชั่วโมง → สแกนครั้งถัดไปไม่ต้องรอเซิร์ฟเวอร์ TLDee (เร็วขึ้นมาก)
+  const hash = qrHash_(id, sig);
   const cache = CacheService.getScriptCache();
-  const key = 'qr_' + sha256hex_(id.toLowerCase() + '|' + sig).slice(0, 40);
+  const key = 'qr_' + hash.slice(0, 40);
   const hit = cache.get(key);
-  if (hit) { const h = JSON.parse(hit); const r0 = linkStudent_(c, h.u || h, null); if (h.k) r0.tldee = { token: h.k }; return r0; }
-  const x = tldeeAndDb_(c, { action: 'qrLogin', id: id, sig: sig });
-  const t = x.t;
-  const r = linkStudent_(c, t.user, x.db);
+  const h = hit ? JSON.parse(hit) : null;
+  // 1) ทะเบียนนักศึกษาของระบบทุน (คัดลอกจากระบบคนดีศรีท่าหลวง) → ตรวจบัตรได้ทันที ไม่ต้องรอเซิร์ฟเวอร์ภายนอก
+  const db = readDb_(c).db;
+  const reg = regFind_(db, id);
+  if (reg && reg.qrHash && reg.qrHash === hash) {
+    if (reg.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
+    const r1 = linkStudent_(c, regAsTldee_(db, reg), db);
+    if (h && h.k) r1.tldee = { token: h.k };
+    return r1;
+  }
+  // 2) บัตรที่ตรวจผ่านแล้วจำไว้ 6 ชั่วโมง
+  if (h) { const r0 = linkStudent_(c, h.u || h, db, { learn: true, hash: hash }); if (h.k) r0.tldee = { token: h.k }; return r0; }
+  // 3) ตรวจกับระบบคนดีศรีท่าหลวง แล้วบันทึกลงทะเบียน (ครั้งถัดไปเร็วขึ้น)
+  const t = tldee_(c, { action: 'qrLogin', id: id, sig: sig });
+  const r = linkStudent_(c, t.user, db, { learn: true, hash: hash });
   cache.put(key, JSON.stringify({ u: t.user, k: t.token }), 21600);
   r.tldee = { token: t.token, user: t.user };
   return r;
@@ -260,7 +296,7 @@ function tldeeLogin_(c, b) {
   if (!token || token.length > 300) fail_('กรุณาเข้าสู่ระบบคนดีศรีท่าหลวงก่อน', 401);
   const x = tldeeAndDb_(c, { action: 'me', token: token });
   const me = x.t;
-  const r = linkStudent_(c, me, x.db);
+  const r = linkStudent_(c, me, x.db, { learn: true });
   r.tldee = { token: token, user: me };
   return r;
 }
