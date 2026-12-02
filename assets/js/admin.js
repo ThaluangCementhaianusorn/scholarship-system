@@ -5,6 +5,7 @@ import { appVisible } from './ops.js';
 import { printApplication, printReport } from './print.js';
 import { store, hashPassword, newSalt } from './store.js';
 import { CONFIG } from './config.js';
+import { scanQr, parseStudentQr } from './qrscan.js';
 
 const TABS = [
   ['', 'ภาพรวม', 'dashboard', 'staff'], ['applications', 'ใบสมัคร/พิจารณาทุน', 'clipboard', 'viewApps'], ['scholarships', 'ทุนการศึกษา', 'award', 'scholarships'],
@@ -45,6 +46,7 @@ export const login = {
       <img class="login-logo" src="${esc(store.view()?.institution?.logo || 'assets/img/logo.png')}" alt="">
       <h1>เข้าสู่ระบบ</h1>
       <p class="muted">${esc(store.view()?.institution?.schoolName || '')}</p>
+      ${studentLoginBox()}
       ${accounts.length ? `<div class="acct-label">เลือกบัญชีเจ้าหน้าที่</div>
         <div class="acct-list">${[...accounts].sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9)).map((a) => `<button type="button" class="acct" data-user="${esc(a.username)}">
           <span class="acct-ic ${a.role}">${icon(a.role === 'admin' ? 'shield' : 'megaphone')}</span><span class="acct-text"><b>${esc(a.name)}</b><small>${esc(ROLES[a.role]?.label || '')}</small></span>${icon('arrowRight')}</button>`).join('')}</div>
@@ -71,6 +73,7 @@ export const login = {
   },
   mount(el) {
     const go = () => { location.hash = store.isStudent ? '#/my' : '#/admin'; };
+    mountStudentLogin(el, go);
     const un = $('#un', el); const pw = $('#pw', el);
     $$('[data-user]', el).forEach((b) => (b.onclick = () => {
       $$('[data-user]', el).forEach((x) => x.classList.toggle('active', x === b));
@@ -94,6 +97,38 @@ export const login = {
     };
   },
 };
+
+// ----- นักเรียน นักศึกษา: สแกน QR Code บัตรนักศึกษา (บัตรเดียวกับระบบคนดีศรีท่าหลวง) -----
+function studentLoginBox() {
+  const on = !!store.relayUrl();
+  const tl = store.tldeeAccount();
+  return `<section class="stu-login">
+    <div class="stu-head"><span class="stu-ic">${icon('qr')}</span><div><b>นักเรียน นักศึกษา</b><small>ใช้ QR Code บัตรนักศึกษา (บัตรเดียวกับระบบคนดีศรีท่าหลวง) — ดูทุนที่ได้รับและสมัครทุนได้ทันที</small></div></div>
+    <button type="button" class="btn primary block lg" id="qrLoginBtn" ${on ? '' : 'disabled'}>${icon('qr')} สแกน QR Code บัตรนักศึกษา</button>
+    ${tl ? `<button type="button" class="btn ghost block" id="tldeeLoginBtn" ${on ? '' : 'disabled'}>${icon('shield')} ใช้บัญชีคนดีศรีท่าหลวง: ${esc(tl.user.name)}</button>` : ''}
+    ${on ? '' : `<p class="hint">${icon('alert')} ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน — ผู้ดูแลระบบต้องเชื่อมต่อ Relay ก่อน</p>`}
+  </section>
+  <div class="or"><span>บุคลากร / ผู้ดูแลระบบ</span></div>`;
+}
+function mountStudentLogin(el, go) {
+  const busy = (b, on, html) => { b.disabled = on; if (html) b.innerHTML = html; };
+  const qb = $('#qrLoginBtn', el);
+  const qbHtml = qb?.innerHTML;
+  qb?.addEventListener('click', async () => {
+    const text = await scanQr();
+    if (!text) return;
+    const q = parseStudentQr(text);
+    if (!q) return toast('QR Code นี้ไม่ใช่บัตรนักศึกษา / บัตรระบบคนดีศรีท่าหลวง', 'warning');
+    busy(qb, true, `${icon('refresh', 'spin')} กำลังตรวจสอบ QR Code...`);
+    try { await store.loginQr(q.id, q.sig); toast(`ยินดีต้อนรับ ${store.user.name}`); go(); } catch (e) { toast(e.message, 'critical'); busy(qb, false, qbHtml); }
+  });
+  const tb = $('#tldeeLoginBtn', el);
+  const tbHtml = tb?.innerHTML;
+  tb?.addEventListener('click', async () => {
+    busy(tb, true, `${icon('refresh', 'spin')} กำลังเข้าสู่ระบบ...`);
+    try { await store.loginTldee(); toast(`ยินดีต้อนรับ ${store.user.name}`); go(); } catch (e) { toast(e.message, 'critical'); busy(tb, false, tbHtml); }
+  });
+}
 
 // ตั้งรหัสผ่านเข้าสู่ระบบ (สร้างกุญแจ) ให้ผู้ดูแลระบบ / หัวหน้างานครูที่ปรึกษาและการแนะแนว
 export function passwordSetup(userId) {
@@ -733,8 +768,10 @@ function systemView() {
   const d = db();
   return `<div class="grid g-2"><form id="relayForm" class="card"><h3>${icon('send')} Relay — บัญชีผู้ใช้ & รับใบสมัครออนไลน์</h3>
       <p class="muted">Google Apps Script ที่ทำหน้าที่ตรวจสอบรหัสผ่าน บังคับสิทธิ์ตามบทบาท รับใบสมัคร/ไฟล์แนบ และบันทึกลงฐานข้อมูล GitHub (ไฟล์ <a href="https://github.com/${CONFIG.owner}/${CONFIG.siteRepo}/blob/main/relay/Code.gs" target="_blank" rel="noopener">relay/Code.gs</a> มีขั้นตอนติดตั้งอยู่ในหัวไฟล์)</p>
-      <div class="field"><label for="relay">Relay URL</label><input id="relay" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(d.settings?.relayUrl || '')}"></div>
-      <div class="btn-row"><button class="btn primary">${icon('check')} บันทึก</button><button type="button" class="btn ghost" id="testRelay">${icon('refresh')} ทดสอบการเชื่อมต่อ</button></div></form>
+      <div class="field"><label for="relay">Relay URL</label><input id="relay" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(d.settings?.relayUrl || CONFIG.relayDefault || '')}"></div>
+      <div id="relayState" class="relay-state muted small"></div>
+      <div class="btn-row">${store.mode === 'github' ? `<button type="button" class="btn primary" id="connectRelay">${icon('link')} เชื่อมต่อ Relay (ใช้สิทธิ์ของบัญชีนี้)</button>` : ''}<button class="btn ${store.mode === 'github' ? 'ghost' : 'primary'}">${icon('check')} บันทึก URL</button><button type="button" class="btn ghost" id="testRelay">${icon('refresh')} ทดสอบการเชื่อมต่อ</button></div>
+      <p class="hint">ปุ่ม "เชื่อมต่อ Relay" จะส่ง GitHub Token ของบัญชีผู้ดูแลที่เข้าสู่ระบบอยู่ไปเก็บไว้ฝั่ง Relay (Relay ตรวจสอบสิทธิ์เขียนฐานข้อมูลกับ GitHub ก่อนรับ) และบันทึก URL ให้อัตโนมัติ — นักศึกษาจึงเข้าสู่ระบบด้วย QR Code บัตรนักศึกษา (ระบบคนดีศรีท่าหลวง) และสมัครทุนออนไลน์ได้</p></form>
     <article class="card"><h3>${icon('database')} ฐานข้อมูล GitHub</h3>
       <dl class="dl"><dt>ฐานข้อมูล (Private)</dt><dd><a href="https://github.com/${CONFIG.owner}/${CONFIG.dbRepo}" target="_blank" rel="noopener">${CONFIG.owner}/${CONFIG.dbRepo}</a></dd>
       <dt>ข้อมูลสาธารณะ</dt><dd><a href="https://github.com/${CONFIG.owner}/${CONFIG.siteRepo}/blob/${CONFIG.branch}/${CONFIG.publicPath}" target="_blank" rel="noopener">${CONFIG.siteRepo}/${CONFIG.publicPath}</a></dd>
@@ -745,6 +782,29 @@ function systemView() {
 }
 function mountSystem(el) {
   $('#relayForm', el).onsubmit = (e) => { e.preventDefault(); run('settings', { settings: { relayUrl: $('#relay', el).value.trim() } }, 'ตั้งค่า Relay URL'); };
+  const stateEl = $('#relayState', el);
+  const showState = async () => {
+    const url = $('#relay', el).value.trim();
+    if (!url) { stateEl.textContent = 'ยังไม่ได้ตั้งค่า Relay'; return; }
+    stateEl.innerHTML = `${icon('refresh', 'spin')} กำลังตรวจสอบสถานะ Relay...`;
+    try {
+      const s = await store.relayStatus(url);
+      stateEl.innerHTML = !s?.ok ? `${icon('alert')} ${esc(s?.error || 'ไม่ตอบสนอง')}`
+        : s.ready ? `${icon('check')} Relay พร้อมใช้งาน${s.tldee ? ' · เชื่อมระบบคนดีศรีท่าหลวง (QR Code บัตรนักศึกษา) แล้ว' : ''}${d.settings?.relayUrl === url ? '' : ' — กด "เชื่อมต่อ Relay" หรือ "บันทึก URL" เพื่อเปิดใช้งาน'}`
+        : `${icon('alert')} Relay ยังไม่ได้รับ GitHub Token — กด "เชื่อมต่อ Relay"`;
+    } catch { stateEl.innerHTML = `${icon('alert')} Relay ยังไม่ได้อนุญาตสิทธิ์ (เปิดหน้า Apps Script → Run ฟังก์ชัน setup → อนุญาต) หรือ URL ไม่ถูกต้อง`; }
+  };
+  showState();
+  $('#connectRelay', el)?.addEventListener('click', async (e) => {
+    const url = $('#relay', el).value.trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return toast('Relay URL ไม่ถูกต้อง', 'warning');
+    e.target.disabled = true;
+    try {
+      await store.connectRelay(url);
+      await run('settings', { settings: { relayUrl: url } }, 'เชื่อมต่อ Relay', 'เชื่อมต่อ Relay เรียบร้อย — นักศึกษาเข้าสู่ระบบด้วย QR Code ได้แล้ว');
+      showState();
+    } catch (err) { toast(err.message, 'critical'); } finally { e.target.disabled = false; }
+  });
   $('#testRelay', el).onclick = async () => {
     const url = $('#relay', el).value.trim();
     if (!url) return toast('กรุณากรอก Relay URL', 'warning');
