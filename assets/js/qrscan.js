@@ -1,5 +1,6 @@
 // สแกน QR Code บัตรนักศึกษา (ใช้ QR เดียวกับระบบคนดีศรีท่าหลวง: .../#/q/<รหัส>/<ลายเซ็น 12 หลัก>)
-import { icon, modal, toast } from './ui.js';
+import { modal, toast } from './ui.js';
+import { store } from './store.js';
 
 const JSQR = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
 let jsqrP = null;
@@ -49,7 +50,7 @@ export async function readQrImage(file) {
 }
 
 /** เปิดกล้องสแกน QR → resolve(ข้อความใน QR) ทันทีที่อ่านได้ (ปิดหน้าต่างทันที) หรือ null เมื่อปิดหน้าต่าง */
-export function scanQr({ title = 'สแกน QR Code บัตรนักศึกษา', hint = 'หันกล้องไปที่ QR Code บนบัตร — ระบบจะอ่านให้อัตโนมัติ' } = {}) {
+export function scanQr({ title = 'สแกน QR Code เข้าสู่ระบบ', hint = 'หันกล้องไปที่ QR Code ให้อยู่ในกรอบ' } = {}) {
   return new Promise((resolve) => {
     let stream = null; let timer = 0; let done = false; let api = null;
     const stop = () => { done = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
@@ -57,22 +58,17 @@ export function scanQr({ title = 'สแกน QR Code บัตรนักศ�
       if (done) return;
       stop();
       try { navigator.vibrate?.(60); } catch {}
-      if (api) { api.el.style.display = 'none'; api.close(); } // ซ่อนหน้าต่างสแกนทันที
+      if (api) { api.el.remove(); api.close(); } // ปิดหน้าต่างสแกนทันที (ไม่มีแอนิเมชัน)
       resolve(text);
     };
     api = modal({
       title, size: 'sm',
-      body: `<div class="scan-box"><video playsinline muted autoplay></video><div class="scan-frame"><i></i><i></i><i></i><i></i></div><div class="scan-line"></div></div>
-        <p class="scan-msg muted" id="scanMsg">${icon('refresh', 'spin')} กำลังเปิดกล้อง...</p>
-        <label class="btn ghost block">${icon('image')} เลือกรูป QR จากเครื่อง<input type="file" accept="image/*" id="scanFile" hidden></label>`,
+      body: `<div class="scan-box"><video playsinline muted autoplay></video><div class="scan-frame"></div></div>`+
+        `<p class="scan-msg muted" id="scanMsg">กำลังเปิดกล้อง... หันกล้องไปที่ QR Code</p>`,
       onMount(root) {
+        root.classList.add('no-anim');
         const video = root.querySelector('video'); const msg = root.querySelector('#scanMsg');
-        root.querySelector('#scanFile').onchange = async (e) => {
-          const f = e.target.files[0]; if (!f) return;
-          msg.innerHTML = `${icon('refresh', 'spin')} กำลังอ่านรูป...`;
-          try { const t = await readQrImage(f); if (t) finish(t); else msg.textContent = 'ไม่พบ QR Code ในรูปนี้ ลองรูปที่ชัดขึ้น'; } catch (err) { msg.textContent = err.message; }
-        };
-        if (!navigator.mediaDevices?.getUserMedia) { msg.textContent = 'อุปกรณ์นี้ไม่รองรับการใช้กล้องผ่านเว็บ — เลือกรูป QR จากเครื่องแทนได้'; return; }
+        if (!navigator.mediaDevices?.getUserMedia) { msg.textContent = 'อุปกรณ์นี้ไม่รองรับการใช้กล้องผ่านเว็บ — ใช้แอปกล้องสแกน QR แทนได้'; return; }
         const cam = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
         Promise.all([cam, detector()])
           .then(([s, det]) => {
@@ -106,7 +102,7 @@ export function scanQr({ title = 'สแกน QR Code บัตรนักศ�
             };
             next();
           })
-          .catch((e) => { msg.textContent = /Permission|NotAllowed/i.test(e?.name) ? 'ไม่ได้รับอนุญาตให้ใช้กล้อง — อนุญาตในเบราว์เซอร์ หรือเลือกรูป QR จากเครื่อง' : `เปิดกล้องไม่สำเร็จ: ${e?.message || e}`; });
+          .catch((e) => { msg.textContent = /Permission|NotAllowed/i.test(e?.name) ? 'ไม่ได้รับอนุญาตให้ใช้กล้อง กรุณาอนุญาตในเบราว์เซอร์' : `เปิดกล้องไม่สำเร็จ: ${e?.message || e}`; });
       },
     });
     window.addEventListener('modalclosed', function h() { window.removeEventListener('modalclosed', h); if (!done) { stop(); resolve(null); } });
@@ -115,6 +111,7 @@ export function scanQr({ title = 'สแกน QR Code บัตรนักศ�
 
 /** ปุ่ม "สแกน QR บัตรนักศึกษา" ทุกจุดในระบบ → สแกน → หน้าเข้าสู่ระบบเต็มจอ → หน้าข้อมูลนักศึกษา */
 export async function startStudentScan() {
+  store.relayStatus().catch(() => {}); // ปลุกเซิร์ฟเวอร์ Relay ระหว่างเล็งกล้อง → ตรวจ QR ได้เร็วขึ้น
   const text = await scanQr();
   if (!text) return;
   const q = parseStudentQr(text);
