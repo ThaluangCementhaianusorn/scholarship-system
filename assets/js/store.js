@@ -186,7 +186,6 @@ export const store = {
     this._privAt = Date.now();
     if (r.tldee?.token) { try { localStorage.setItem(CONFIG.tldeeSession, JSON.stringify({ token: r.tldee.token, user: r.tldee.user })); } catch {} }
     saveSession(this.session);
-    await this.loadPublic().catch(() => {});
     this.emit('auth');
   },
   loginQr(id, sig, persist = true) { return this.loginStudent({ action: 'qrLogin', id, sig }, persist); },
