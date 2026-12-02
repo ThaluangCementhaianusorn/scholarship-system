@@ -5,7 +5,7 @@ import { yearlyStacked, rankBars } from './charts.js';
 import { printApplication, printReport, printScholarshipPoster } from './print.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
-import { scanQr, parseStudentQr } from './qrscan.js';
+import { warmScanner } from './qrscan.js';
 
 const deptOpts = (v) => v.departments.map((d) => ({ value: d.id, label: d.name }));
 const deptName = (v, id) => v.departments.find((d) => d.id === id)?.name || '-';
@@ -51,6 +51,8 @@ export const dashboard = {
         <a class="btn primary" href="#/scholarships">${icon('award')} ทุนที่เปิดรับ <span class="pill">${open.length}</span></a>
       </div>
     </section>
+
+    ${studentStrip(v, open)}
 
     ${kpiBoard(v, s, open, extPct)}
 
@@ -112,6 +114,7 @@ export const dashboard = {
     yearlyStacked('cYear', s.byYear);
     rankBars('cDept', s.byDept);
     countUp(el);
+    if (!store.session && store.relayUrl()) warmScanner();
     $('#yearSel', el).onchange = (e) => { dash.year = e.target.value; rerender(); };
     $('#catSel', el).onchange = (e) => { dash.cat = e.target.value; rerender(); };
     $$('[data-print]', el).forEach((b) => (b.onclick = () => printReport(b.dataset.print, v, { year: dash.year, categoryId: dash.cat })));
@@ -124,6 +127,20 @@ function officialsCard(off, year) {
   if (!people.length) return '';
   return `<article class="card"><header class="card-head"><div><h3>${icon('users')} ผู้บริหารและผู้รับผิดชอบงานทุนการศึกษา</h3><p>ปีการศึกษา ${esc(year)}</p></div></header><div class="people">${people.join('')}</div></article>`;
 }
+// ---------- แถบนักเรียน นักศึกษา (สแกน QR บัตรนักศึกษา / ทุนของฉัน) ----------
+function studentStrip(v, open) {
+  if (store.isStaff) return '';
+  if (store.isStudent) {
+    return `<section class="qr-strip in"><span class="qr-strip-ic">${icon('graduation')}</span>
+      <div><b>สวัสดี ${esc(store.user.name)}</b><small>ดูประวัติทุนที่ได้รับ สถานะใบสมัคร และทุนที่เปิดรับ ${num(open.length)} ทุน</small></div>
+      <a class="btn primary lg" href="#/my">${icon('award')} ทุนของฉัน</a></section>`;
+  }
+  if (!store.relayUrl()) return '';
+  return `<section class="qr-strip"><span class="qr-strip-ic">${icon('qr')}</span>
+    <div><b>นักเรียน นักศึกษา — สแกน QR Code บัตรนักศึกษา</b><small>เข้าสู่ระบบทันทีด้วยบัตรเดียวกับระบบคนดีศรีท่าหลวง ดูทุนที่ได้รับ และสมัครขอรับทุน</small></div>
+    <button type="button" class="btn primary lg" data-scan>${icon('qr')} สแกน QR Code</button></section>`;
+}
+
 // ---------- การ์ดสรุปตัวเลข + กราฟขนาดเล็ก ----------
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const countNum = (n) => `<span data-count="${Number(n) || 0}">${num(n)}</span>`;
@@ -776,8 +793,7 @@ async function enterWith(el, fn) {
     location.replace('#/my');
   } catch (e) {
     el.innerHTML = enterCard('เข้าสู่ระบบไม่สำเร็จ', `<div class="success-ic bad">${icon('x')}</div>`) ;
-    el.querySelector('.login').insertAdjacentHTML('beforeend', `<p class="muted">${esc(e.message)}</p><button type="button" class="btn primary block lg" data-rescan>${icon('qr')} สแกน QR Code อีกครั้ง</button><a class="btn ghost block" href="#/">กลับหน้าแรก</a>`);
-    el.querySelector('[data-rescan]').onclick = async () => { const t = await scanQr(); if (!t) return; const q = parseStudentQr(t); if (q) location.hash = `#/q/${encodeURIComponent(q.id)}/${q.sig}`; else toast('ไม่พบ QR Code บัตรนักศึกษา', 'warning'); };
+    el.querySelector('.login').insertAdjacentHTML('beforeend', `<p class="muted">${esc(e.message)}</p><button type="button" class="btn primary block lg" data-scan>${icon('qr')} สแกน QR Code อีกครั้ง</button><a class="btn ghost block" href="#/">กลับหน้าแรก</a>`);
   } finally { enterBusy = false; }
 }
 export const qrEnter = {
