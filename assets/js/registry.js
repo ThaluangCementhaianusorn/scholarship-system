@@ -9,13 +9,77 @@ import { shell, run, appDetail, downloadCSV, opt } from './admin.js';
 
 const db = () => store.db;
 const rerender = () => window.dispatchEvent(new Event('rerender'));
-const st = { tab: 'students', q: '', dept: '', level: '', adv: '', flag: '', limit: 100 };
+const st = { tab: 'students', q: '', dept: '', level: '', adv: '', flag: '', limit: 100, view: 'table' };
 const SUB = [['students', 'นักเรียน นักศึกษา', 'graduation'], ['advisors', 'ครูที่ปรึกษา', 'users'], ['import', 'นำเข้า / ตั้งค่า', 'upload']];
 const lc = (s) => String(s || '').toLowerCase();
 const deptName = (id) => db().departments.find((d) => d.id === id)?.name || '';
 const deptShort = (s) => (deptName(s.departmentId) || s.dept || '-').replace('แผนกวิชา', '');
 const advName = (id) => db().advisors.find((a) => a.id === id)?.name || '';
 const hasQr = (s) => !!(s.qrHash || s.qr);
+const hasSig = (s) => /^[0-9a-f]{12}$/.test(s.qrSig || '');
+
+// ---------- บัตร QR เข้าสู่ระบบ (สแกนด้วยกล้องมือถือ → เปิดระบบทุนและเข้าสู่ระบบอัตโนมัติ) ----------
+const loginUrl = (s) => `${location.origin}${location.pathname}#/q/${encodeURIComponent(s.id)}/${s.qrSig}`;
+const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+let qrLibP = null;
+function loadQrLib() {
+  if (window.qrcode) return Promise.resolve();
+  qrLibP = qrLibP || new Promise((ok, bad) => document.head.append(Object.assign(document.createElement('script'), { src: QR_LIB, onload: ok, onerror: () => { qrLibP = null; bad(new Error('โหลดตัวสร้าง QR Code ไม่สำเร็จ')); } })));
+  return qrLibP;
+}
+/** SVG ของ QR Code (ขยายเต็มกล่องได้) — ต้องโหลด loadQrLib() ก่อน */
+function qrSvg(text) {
+  const q = window.qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(); const m = 2; let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + m * 2} ${n + m * 2}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+/** เติมรูป QR ลงทุกช่อง [data-qr="<รหัส>"] ในหน้า */
+async function fillQrs(root) {
+  const boxes = $$('[data-qr]', root); if (!boxes.length) return;
+  try { await loadQrLib(); } catch (e) { boxes.forEach((b) => (b.textContent = e.message)); return; }
+  const byId = new Map(db().students.map((s) => [s.id, s]));
+  for (const b of boxes) { const s = byId.get(b.dataset.qr); if (s && hasSig(s)) b.innerHTML = qrSvg(loginUrl(s)); }
+}
+const cardHtml = (s) => `<div class="qr-card"><div class="qr-card-head"><b>${esc(CONFIG.orgShort || 'วิทยาลัยเทคนิคท่าหลวงซิเมนต์ไทยอนุสรณ์')}</b><small>บัตรเข้าสู่ระบบทุนการศึกษา</small></div>
+  <div class="qr-img" data-qr="${esc(s.id)}">${hasSig(s) ? '' : '<span class="muted small">ยังไม่มีข้อมูล QR</span>'}</div>
+  <div class="qr-card-body"><b>${esc(s.name || '-')}</b><code>${esc(s.id)}</code><small class="muted">${esc(s.level || '')}${esc(s.classYear || '')} · ${esc(deptShort(s))}</small></div></div>`;
+
+function showStudentQr(s) {
+  if (!hasSig(s)) return toast('นักศึกษาคนนี้ยังไม่มีข้อมูล QR — ไปที่ "นำเข้า / ตั้งค่า" แล้วกดดึงข้อมูลจากระบบคนดีศรีท่าหลวงอีกครั้ง', 'warning');
+  modal({
+    title: `บัตร QR เข้าสู่ระบบ · ${s.name}`, size: 'sm',
+    body: `<div class="qr-single">${cardHtml(s)}</div><p class="muted small center">สแกนด้วยกล้องมือถือ หรือปุ่ม "สแกน QR Code บัตรนักศึกษา" ในระบบ → เข้าสู่ระบบทุนอัตโนมัติ</p>`,
+    actions: `<button class="btn ghost" data-copy>${icon('link')} คัดลอกลิงก์</button><button class="btn primary" data-print>${icon('printer')} พิมพ์บัตร</button>`,
+    onMount(m) {
+      fillQrs(m);
+      $('[data-copy]', m).onclick = async () => { try { await navigator.clipboard.writeText(loginUrl(s)); toast('คัดลอกลิงก์เข้าสู่ระบบแล้ว'); } catch { toast('คัดลอกไม่สำเร็จ', 'warning'); } };
+      $('[data-print]', m).onclick = () => printCards([s]);
+    },
+  });
+}
+
+// พิมพ์บัตร QR (A4 แผ่นละ 8 บัตร)
+async function printCards(list) {
+  list = list.filter(hasSig);
+  if (!list.length) return toast('ไม่มีนักศึกษาที่มีข้อมูล QR ในรายการนี้', 'warning');
+  const w = window.open('', '_blank');
+  if (!w) return toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — กรุณาอนุญาต pop-up', 'warning');
+  w.document.write('<p style="font-family:sans-serif">กำลังสร้างบัตร QR...</p>');
+  try { await loadQrLib(); } catch (e) { w.close(); return toast(e.message, 'critical'); }
+  const org = esc(CONFIG.orgShort || 'วิทยาลัยเทคนิคท่าหลวงซิเมนต์ไทยอนุสรณ์');
+  const cards = list.map((s) => `<div class="c"><div class="h"><b>${org}</b><small>บัตรเข้าสู่ระบบทุนการศึกษา</small></div><div class="q">${qrSvg(loginUrl(s))}</div><div class="n"><b>${esc(s.name || '-')}</b><span>${esc(s.id)}</span><small>${esc(s.level || '')}${esc(s.classYear || '')} · ${esc(deptShort(s))}</small></div></div>`).join('');
+  w.document.open();
+  w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>บัตร QR นักศึกษา (${list.length} ใบ)</title>
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600&display=swap" rel="stylesheet"><style>
+@page{size:A4;margin:10mm}*{box-sizing:border-box}body{margin:0;font-family:Anuphan,sans-serif;color:#111}
+.g{display:grid;grid-template-columns:repeat(2,1fr);gap:6mm}
+.c{border:1px dashed #999;border-radius:4mm;padding:4mm;display:grid;grid-template-columns:34mm 1fr;grid-template-rows:auto 1fr;gap:2mm 4mm;height:62mm;break-inside:avoid}
+.h{grid-column:1/3;border-bottom:2px solid #D99B26;padding-bottom:1.5mm;font-size:10pt;line-height:1.3}.h small{display:block;color:#555;font-size:8.5pt}
+.q svg{width:34mm;height:34mm;display:block}.n{display:flex;flex-direction:column;justify-content:center;gap:1mm;font-size:10.5pt}.n span{font-family:monospace;font-size:11pt}.n small{color:#555;font-size:9pt}
+</style></head><body><div class="g">${cards}</div><script>document.fonts.ready.then(function(){setTimeout(function(){print()},300)})<\/script></body></html>`);
+  w.document.close();
+}
 
 // ประวัติทุน/ใบสมัครรายคน (คำนวณครั้งเดียวต่อข้อมูลชุดหนึ่ง)
 let idx = { db: null };
@@ -105,6 +169,11 @@ function studentsView() {
       <select data-rf="adv">${opt('', 'ครูที่ปรึกษาทุกท่าน', st.adv)}${opt('-', '— ยังไม่มีครูที่ปรึกษา —', st.adv)}${[...db().advisors].sort((a, b) => a.name.localeCompare(b.name, 'th')).map((a) => opt(a.id, a.name, st.adv)).join('')}</select>
       <select data-rf="flag">${opt('', 'ที่ใช้งานอยู่', st.flag)}${opt('rec', 'เคยได้รับทุน', st.flag)}${opt('app', 'เคยยื่นสมัครทุน', st.flag)}${opt('noqr', 'ยังไม่ผูกบัตร QR', st.flag)}${opt('off', 'ระงับ / จบการศึกษา', st.flag)}</select>
       <button class="btn primary" id="addSt">${icon('plus')} เพิ่มนักศึกษา</button></div>
+    <div class="reg-qrbar"><div class="seg-tabs reg-view"><button class="${st.view === 'cards' ? '' : 'active'}" data-view-mode="table">${icon('list')} รายชื่อ</button><button class="${st.view === 'cards' ? 'active' : ''}" data-view-mode="cards">${icon('qr')} บัตร QR</button></div>
+      <span class="muted small">${num(list.filter(hasSig).length)} จาก ${num(list.length)} คนมี QR เข้าสู่ระบบ — สแกนด้วยกล้องมือถือแล้วเข้าระบบทุนอัตโนมัติ</span>
+      <button class="btn ghost" id="printQr">${icon('printer')} พิมพ์บัตร QR (${num(list.filter(hasSig).length)} ใบ)</button></div>
+    ${st.view === 'cards' ? `<div class="qr-grid">${shown.map(cardHtml).join('') || empty('ไม่พบนักศึกษาตามเงื่อนไข', 'graduation')}</div>
+      <div class="table-foot">แสดง ${num(shown.length)} จาก ${num(list.length)} คน ${list.length > shown.length ? `<button class="btn ghost sm" id="more">แสดงเพิ่ม</button>` : ''}</div>` : `
     <article class="card flush">${shown.length ? `<div class="table-wrap"><table class="table hover"><thead><tr><th>รหัส / ชื่อ-สกุล</th><th>ระดับ / แผนกวิชา</th><th>ครูที่ปรึกษา</th><th class="n">ทุนที่ได้รับ</th><th class="n">ใบสมัคร</th><th>สถานะ</th><th class="n">จัดการ</th></tr></thead><tbody>
       ${shown.map((s) => { const r = recOf(s.id); const a = appsOf(s.id); return `<tr data-view="${esc(s.id)}" class="clickable">
         <td><b>${esc(s.name || '-')}</b><small class="block muted"><code>${esc(s.id)}</code></small></td>
@@ -113,9 +182,9 @@ function studentsView() {
         <td class="n">${r.length ? `<b>${r.length}</b> ทุน<small class="block muted">${num(sumAmt(r))} บาท</small>` : '<span class="muted">-</span>'}</td>
         <td class="n">${a.length ? `<b>${a.length}</b><small class="block muted">${esc(STATUS[a[a.length - 1].status]?.label || '')}</small>` : '<span class="muted">-</span>'}</td>
         <td>${s.active === false ? badge('ระงับ', 'critical') : badge('ใช้งาน', 'good')}${hasQr(s) ? `<small class="block">${badge('บัตร QR', 'info', 'qr')}</small>` : ''}</td>
-        <td class="n nowrap"><button class="icon-btn" data-sedit="${esc(s.id)}" aria-label="แก้ไข">${icon('edit')}</button><button class="icon-btn danger" data-sdel="${esc(s.id)}" aria-label="ลบ">${icon('trash')}</button></td></tr>`; }).join('')}
+        <td class="n nowrap">${hasSig(s) ? `<button class="icon-btn" data-sqr="${esc(s.id)}" aria-label="บัตร QR" title="บัตร QR เข้าสู่ระบบ">${icon('qr')}</button>` : ''}<button class="icon-btn" data-sedit="${esc(s.id)}" aria-label="แก้ไข">${icon('edit')}</button><button class="icon-btn danger" data-sdel="${esc(s.id)}" aria-label="ลบ">${icon('trash')}</button></td></tr>`; }).join('')}
       </tbody></table></div>` : empty(db().students.length ? 'ไม่พบนักศึกษาตามเงื่อนไข' : 'ยังไม่มีข้อมูลในทะเบียน — ไปที่แท็บ "นำเข้า / ตั้งค่า" เพื่อคัดลอกจากระบบคนดีศรีท่าหลวงหรือนำเข้าไฟล์', 'graduation')}
-      <div class="table-foot">แสดง ${num(shown.length)} จาก ${num(list.length)} คน ${list.length > shown.length ? `<button class="btn ghost sm" id="more">แสดงเพิ่ม</button>` : ''}</div></article>`;
+      <div class="table-foot">แสดง ${num(shown.length)} จาก ${num(list.length)} คน ${list.length > shown.length ? `<button class="btn ghost sm" id="more">แสดงเพิ่ม</button>` : ''}</div></article>`}`;
 }
 function mountStudents(el) {
   let t = 0;
@@ -123,6 +192,11 @@ function mountStudents(el) {
   $$('[data-rf]', el).forEach((s) => (s.onchange = () => { st[s.dataset.rf] = s.value; st.limit = 100; rerender(); }));
   $('#more', el)?.addEventListener('click', () => { st.limit += 200; rerender(); });
   $('#addSt', el).onclick = () => editStudent(null);
+  $$('[data-view-mode]', el).forEach((b) => (b.onclick = () => { st.view = b.dataset.viewMode; st.limit = st.view === 'cards' ? 60 : 100; rerender(); }));
+  $('#printQr', el).onclick = () => printCards(filteredStudents());
+  $$('[data-sqr]', el).forEach((b) => (b.onclick = () => showStudentQr(db().students.find((s) => s.id === b.dataset.sqr))));
+  $$('.qr-card', el).forEach((c) => (c.onclick = () => { const id = c.querySelector('[data-qr]')?.dataset.qr; if (id) studentProfile(id); }));
+  fillQrs(el);
   $$('[data-view]', el).forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest('button')) studentProfile(tr.dataset.view); }));
   $$('[data-sedit]', el).forEach((b) => (b.onclick = () => editStudent(db().students.find((s) => s.id === b.dataset.sedit))));
   $$('[data-sdel]', el).forEach((b) => (b.onclick = async () => {
@@ -154,10 +228,11 @@ export function studentProfile(sid) {
       ${apps.length ? `<div class="table-wrap"><table class="table hover"><thead><tr><th>เลขที่</th><th>ทุนที่สมัคร</th><th>วันที่ยื่น</th><th>สถานะ</th><th></th></tr></thead><tbody>
         ${apps.map((a) => `<tr><td><code>${esc(a.code)}</code></td><td>${esc(db().scholarships.find((x) => x.id === a.scholarshipId)?.title || '-')}<small class="block muted">ปี ${esc(a.year)}</small></td><td>${thDate(a.submittedAt)}</td><td>${badge(STATUS[a.status]?.label, STATUS[a.status]?.tone)}</td><td class="n"><button class="btn ghost sm" data-app="${esc(a.id)}">${icon('eye')} ดู</button></td></tr>`).join('')}
         </tbody></table></div>` : `<p class="muted">ยังไม่เคยยื่นสมัครทุนผ่านระบบ</p>`}`,
-    actions: `<button class="btn ghost" data-close>ปิด</button>${db().students.some((x) => x.id === s.id) ? `<button class="btn primary" data-edit>${icon('edit')} แก้ไขข้อมูล</button>` : ''}`,
+    actions: `<button class="btn ghost" data-close>ปิด</button>${hasSig(s) ? `<button class="btn ghost" data-qrcard>${icon('qr')} บัตร QR เข้าสู่ระบบ</button>` : ''}${db().students.some((x) => x.id === s.id) ? `<button class="btn primary" data-edit>${icon('edit')} แก้ไขข้อมูล</button>` : ''}`,
     onMount(m, api) {
       $$('[data-app]', m).forEach((b) => (b.onclick = () => { api.close(); setTimeout(() => appDetail(b.dataset.app), 200); }));
       $('[data-edit]', m)?.addEventListener('click', () => { api.close(); setTimeout(() => editStudent(s), 200); });
+      $('[data-qrcard]', m)?.addEventListener('click', () => { api.close(); setTimeout(() => showStudentQr(s), 200); });
     },
   });
 }
@@ -314,7 +389,7 @@ function mountImport(el) {
       for (const s of studs || []) {
         const lv = parseLevel(s.level);
         const q = sig.get(lc(s.id));
-        students.push({ id: String(s.id), name: s.name, level: lv.level, classYear: lv.classYear, dept: s.dept || '', advisorId: s.advisorId || '', advisorName: s.advisorName || '', active: true, qrHash: q ? await sha256hex(`${lc(s.id)}|${lc(q)}`) : '' });
+        students.push({ id: String(s.id), name: s.name, level: lv.level, classYear: lv.classYear, dept: s.dept || '', advisorId: s.advisorId || '', advisorName: s.advisorName || '', active: true, qrHash: q ? await sha256hex(`${lc(s.id)}|${lc(q)}`) : '', qrSig: q ? lc(q) : '' });
       }
       const advisors = (cfg?.teachers || []).map((t) => ({ id: String(t.id), name: t.name, dept: t.dept || '', active: true }));
       prog.textContent = '';

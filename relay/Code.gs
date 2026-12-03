@@ -369,6 +369,8 @@ function regStudent(s) {
     id, name: str(s.name, 120), level, classYear: str(s.classYear, 2).replace(/\D/g, ''), departmentId: str(s.departmentId, 40), dept: str(s.dept, 80),
     advisorId: str(s.advisorId, 20), phone: str(s.phone, 20), email: str(s.email, 120), note: str(s.note, 500), active: s.active !== false,
     qrHash: /^[0-9a-f]{64}$/.test(s.qrHash || '') ? s.qrHash : '',
+    // ลายเซ็นบัตร QR (12 หลัก) — ใช้สร้าง QR เข้าสู่ระบบในหน้าทะเบียน เห็นได้เฉพาะผู้มีสิทธิ์ registry
+    qrSig: /^[0-9a-f]{12}$/.test(String(s.qrSig || '').toLowerCase()) ? String(s.qrSig).toLowerCase() : '',
   };
 }
 // รวมข้อมูลใหม่ทับข้อมูลเดิมเฉพาะช่องที่มีค่า (ไม่ลบข้อมูลเดิมด้วยช่องว่าง)
@@ -517,7 +519,7 @@ function applyOp(db, user, op, ctx) {
       const ex = db.students.find((x) => lc(x.id) === lc(s.id));
       if (p.isNew && ex) deny('รหัสนักศึกษานี้มีในทะเบียนแล้ว');
       if (s.advisorId && !db.advisors.some((a) => a.id === s.advisorId)) deny('ไม่พบครูที่ปรึกษา');
-      if (ex) { const keep = ex.qrHash; Object.assign(ex, s, { qrHash: s.qrHash || keep, updatedAt: ctx.now }); return ex; }
+      if (ex) { const keep = ex.qrHash; const keepSig = ex.qrSig; Object.assign(ex, s, { qrHash: s.qrHash || keep, qrSig: s.qrHash ? s.qrSig : (keepSig || ''), updatedAt: ctx.now }); return ex; }
       Object.assign(s, { src: 'manual', createdAt: ctx.now });
       db.students.push(s);
       return s;
