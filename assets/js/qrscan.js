@@ -144,8 +144,8 @@ export function scanQr({ title = 'สแกน QR Code เข้าสู่ร�
             if (/NotAllowed|Permission|Security/i.test(name)) {
               let st = '';
               try { st = (await navigator.permissions.query({ name: 'camera' })).state; } catch {}
-              const inApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
-              text = inApp ? 'เบราว์เซอร์ในแอป (LINE/Facebook) ไม่ให้ใช้กล้อง — กดเมนู ⋮ แล้วเลือก "เปิดในเบราว์เซอร์" (Chrome/Safari) แล้วสแกนใหม่'
+              const inApp = /Line\/|FBAN|FBAV|FB_IAB|FBIOS|Instagram|MicroMessenger|TikTok|musical_ly|Messenger|; wv\)/i.test(navigator.userAgent);
+              text = inApp ? 'กำลังเปิดเว็บจากในแอป (เช่น LINE / Facebook / Messenger) ซึ่งไม่ให้ใช้กล้อง — กดเมนู ⋮ หรือ ··· มุมขวาบน → "เปิดในเบราว์เซอร์" / "Open in Chrome/Safari" แล้วกดสแกนใหม่'
                 : st === 'denied' ? 'เว็บนี้ถูกตั้งค่า "บล็อกกล้อง" ไว้ — แตะไอคอนหน้าที่อยู่เว็บ (🔒 หรือ ⚙) → สิทธิ์ → กล้อง → อนุญาต แล้วกด "ลองเปิดกล้องอีกครั้ง"'
                 : st === 'granted' ? 'เครื่องปิดสิทธิ์กล้องของเบราว์เซอร์ไว้ — Windows: การตั้งค่า → ความเป็นส่วนตัว → กล้อง → เปิด "ให้แอปเดสก์ท็อปเข้าถึงกล้อง" / มือถือ: การตั้งค่า → แอป → Chrome → สิทธิ์ → กล้อง → อนุญาต'
                 : 'ยังไม่ได้อนุญาตให้ใช้กล้อง — กด "ลองเปิดกล้องอีกครั้ง" แล้วเลือก "อนุญาต" ในหน้าต่างที่ขึ้นมา';
