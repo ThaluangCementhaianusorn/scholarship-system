@@ -79,11 +79,31 @@ export function scanQr({ title = 'สแกน QR Code เข้าสู่ร�
     api = modal({
       title, size: 'sm',
       body: `<div class="scan-box"><video playsinline muted autoplay></video><div class="scan-frame"></div></div>`+
-        `<p class="scan-msg muted" id="scanMsg">กำลังเปิดกล้อง... หันกล้องไปที่ QR Code</p>`,
+        `<p class="scan-msg muted" id="scanMsg">กำลังเปิดกล้อง... หันกล้องไปที่ QR Code</p>`+
+        // สำรอง: ถ้าเบราว์เซอร์ไม่ให้ใช้กล้องสด → เปิดแอปกล้องของเครื่องถ่ายรูป QR (ไม่ต้องขออนุญาตกล้อง) แล้วเข้าสู่ระบบทันที
+        `<div class="scan-alt" hidden><label class="btn primary">📷 ถ่ายรูป QR Code ด้วยกล้อง<input type="file" accept="image/*" capture="environment" hidden></label>`+
+        `<label class="btn ghost">เลือกรูป QR จากเครื่อง<input type="file" accept="image/*" hidden></label>`+
+        `<button type="button" class="btn ghost" data-retry hidden>ลองเปิดกล้องอีกครั้ง</button></div>`,
       onMount(root) {
         root.classList.add('no-anim', 'scan-modal');
         const video = root.querySelector('video'); const msg = root.querySelector('#scanMsg');
-        if (!navigator.mediaDevices?.getUserMedia) { msg.textContent = 'อุปกรณ์นี้ไม่รองรับการใช้กล้องผ่านเว็บ — ใช้แอปกล้องสแกน QR แทนได้'; return; }
+        const alt = root.querySelector('.scan-alt'); const box = root.querySelector('.scan-box');
+        const showAlt = (text, retry) => {
+          msg.textContent = text; alt.hidden = false; box.hidden = true;
+          alt.querySelector('[data-retry]').hidden = !retry;
+        };
+        alt.querySelectorAll('input[type=file]').forEach((inp) => inp.addEventListener('change', async () => {
+          const f = inp.files?.[0]; inp.value = '';
+          if (!f || done) return;
+          msg.textContent = 'กำลังอ่าน QR Code...';
+          try {
+            const t = await readQrImage(f);
+            if (t) return finish(t);
+            msg.textContent = 'อ่าน QR Code ในรูปไม่ได้ — ถ่ายใหม่ให้ QR อยู่กลางภาพ ชัด และไม่สะท้อนแสง';
+          } catch (e) { msg.textContent = `อ่านรูปไม่สำเร็จ: ${e?.message || e}`; }
+        }));
+        alt.querySelector('[data-retry]').addEventListener('click', () => { closeScanner(); startStudentScanAgain(); });
+        if (!navigator.mediaDevices?.getUserMedia) return showAlt('เบราว์เซอร์นี้เปิดกล้องสดไม่ได้ — กดถ่ายรูป QR Code แทน แล้วระบบจะเข้าสู่ระบบให้ทันที', false);
         const cam = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
         Promise.all([cam, detector()])
           .then(([s, det]) => {
@@ -117,7 +137,14 @@ export function scanQr({ title = 'สแกน QR Code เข้าสู่ร�
             };
             next();
           })
-          .catch((e) => { msg.textContent = /Permission|NotAllowed/i.test(e?.name) ? 'ไม่ได้รับอนุญาตให้ใช้กล้อง กรุณาอนุญาตในเบราว์เซอร์' : `เปิดกล้องไม่สำเร็จ: ${e?.message || e}`; });
+          .catch((e) => {
+            if (done) return;
+            const denied = /Permission|NotAllowed|Security/i.test(e?.name || '');
+            const noCam = /NotFound|Overconstrained|NotReadable|Abort/i.test(e?.name || '');
+            showAlt(denied ? 'เบราว์เซอร์ไม่อนุญาตให้ใช้กล้องสด — กด "ถ่ายรูป QR Code" ด้านล่าง ระบบจะอ่านแล้วเข้าสู่ระบบให้ทันที'
+              : noCam ? 'เปิดกล้องไม่ได้ (ไม่พบกล้องหรือกล้องถูกใช้งานอยู่) — ถ่ายรูปหรือเลือกรูป QR Code แทนได้'
+              : `เปิดกล้องไม่สำเร็จ (${e?.message || e}) — ถ่ายรูปหรือเลือกรูป QR Code แทนได้`, !denied);
+          });
       },
     });
     active = me;
@@ -130,6 +157,8 @@ export function scanQr({ title = 'สแกน QR Code เข้าสู่ร�
     });
   });
 }
+
+function startStudentScanAgain() { setTimeout(() => startStudentScan(), 0); }
 
 /** ปุ่ม "สแกน QR บัตรนักศึกษา" ทุกจุดในระบบ → สแกน → หน้าเข้าสู่ระบบเต็มจอ → หน้าข้อมูลนักศึกษา */
 export async function startStudentScan() {
