@@ -728,6 +728,8 @@ export const my = {
   title: 'ทุนของฉัน', live: true, student: true,
   render(v) {
     const u = store.user || {};
+    const loading = store.mine == null; // เพิ่งสแกนบัตร → ข้อมูลส่วนตัวกำลังโหลดตามมา
+    const wait = `<div class="loading"><div class="spinner"></div><p>กำลังโหลดข้อมูล...</p></div>`;
     const mine = store.mine || [];
     const awards = [...(store.awards || [])].sort((a, b) => String(b.year).localeCompare(String(a.year)) || (b.amount || 0) - (a.amount || 0));
     const total = awards.reduce((s, r) => s + (Number(r.amount) || 0), 0);
@@ -739,18 +741,18 @@ export const my = {
     const byYear = awards.reduce((m, r) => ((m[r.year] = m[r.year] || []).push(r), m), {});
     return `<section class="me-hero card">
       <div class="me-avatar" aria-hidden="true">${esc(initial)}</div>
-      <div class="me-id"><span class="eyebrow">${icon('graduation')} นักเรียน นักศึกษา</span><h1>${esc(u.name)}</h1>
+      <div class="me-id"><span class="eyebrow">${icon('graduation')} นักเรียน นักศึกษา</span><h1>${esc(u.name || u.username)}</h1>
         <p>รหัส <b>${esc(u.username)}</b>${u.level ? ` · ${esc(u.level)}${u.classYear ? ` ปีที่ ${esc(u.classYear)}` : ''}` : ''}${u.departmentId ? ` · ${esc(dept)}` : ''}</p></div>
       <div class="me-tldee" id="tldeeBox"><div class="skeleton"></div></div>
     </section>
     <section class="me-kpis">
-      <div class="me-kpi"><span>${icon('award')} ทุนที่ได้รับ</span><b>${num(awards.length)}</b><small>ทุน${awards.length ? ` · ${Object.keys(byYear).length} ปีการศึกษา` : ''}</small></div>
-      <div class="me-kpi"><span>${icon('wallet')} ยอดเงินรวม</span><b>${num(total)}</b><small>บาท</small></div>
-      <div class="me-kpi"><span>${icon('clock')} ใบสมัครรอพิจารณา</span><b>${num(pending)}</b><small>จากทั้งหมด ${num(mine.length)} ใบ</small></div>
+      <div class="me-kpi"><span>${icon('award')} ทุนที่ได้รับ</span><b>${loading ? '…' : num(awards.length)}</b><small>ทุน${awards.length ? ` · ${Object.keys(byYear).length} ปีการศึกษา` : ''}</small></div>
+      <div class="me-kpi"><span>${icon('wallet')} ยอดเงินรวม</span><b>${loading ? '…' : num(total)}</b><small>บาท</small></div>
+      <div class="me-kpi"><span>${icon('clock')} ใบสมัครรอพิจารณา</span><b>${loading ? '…' : num(pending)}</b><small>จากทั้งหมด ${num(mine.length)} ใบ</small></div>
       <a class="me-kpi link" href="#/scholarships"><span>${icon('megaphone')} ทุนที่เปิดรับขณะนี้</span><b>${num(open.length)}</b><small>ดูทุนทั้งหมด →</small></a>
     </section>
     <section class="card"><div class="card-head"><h3>${icon('trophy')} ประวัติการได้รับทุนการศึกษา</h3></div>
-      ${awards.length ? Object.keys(byYear).sort().reverse().map((y) => `<div class="me-year"><div class="me-year-h"><b>ปีการศึกษา ${esc(y)}</b><span>${num(byYear[y].reduce((s, r) => s + (Number(r.amount) || 0), 0))} บาท</span></div>
+      ${loading ? wait : awards.length ? Object.keys(byYear).sort().reverse().map((y) => `<div class="me-year"><div class="me-year-h"><b>ปีการศึกษา ${esc(y)}</b><span>${num(byYear[y].reduce((s, r) => s + (Number(r.amount) || 0), 0))} บาท</span></div>
         <ul class="me-awards">${byYear[y].map((r) => `<li><i class="me-aw-ic ${r.type === 'external' ? 'ext' : 'int'}">${icon('award')}</i>
           <div><b>${esc(r.scholarshipTitle || '-')}</b><small>${esc(sponsor(v, r.sponsorId).name || '')}${catName(v, r.categoryId) ? ` · ${esc(catName(v, r.categoryId))}` : ''}</small></div>
           <span class="me-amt">${num(r.amount)} <small>บาท</small></span></li>`).join('')}</ul></div>`).join('')
@@ -758,11 +760,11 @@ export const my = {
     </section>
     <section class="card"><div class="card-head"><h3>${icon('megaphone')} ทุนที่เปิดรับสมัคร</h3><a class="btn ghost sm" href="#/scholarships">ดูทั้งหมด</a></div>
       ${open.length ? `<ul class="me-open">${open.map((s) => `<li><div><b>${esc(s.title)}</b><small>${esc(sponsor(v, s.sponsorId).name || '')} · ${num(s.amount)} บาท/ทุน · ปิดรับ ${thDate(s.deadline)}</small></div>
-        ${applied.has(s.id) ? badge('สมัครแล้ว', 'good', 'check') : `<a class="btn primary sm" href="#/apply/${esc(s.id)}">${icon('send')} สมัคร</a>`}</li>`).join('')}</ul>`
+        ${loading ? '' : applied.has(s.id) ? badge('สมัครแล้ว', 'good', 'check') : `<a class="btn primary sm" href="#/apply/${esc(s.id)}">${icon('send')} สมัคร</a>`}</li>`).join('')}</ul>`
         : empty('ขณะนี้ยังไม่มีทุนที่เปิดรับสมัคร — ติดตามประกาศได้ที่หน้าประกาศประชาสัมพันธ์', 'megaphone')}
     </section>
     <h2 class="me-sec">${icon('file')} ใบสมัครของฉัน</h2>
-    <div class="stack">${mine.length ? mine.map((a) => appCard(a, v, { canAdd: !['approved', 'rejected'].includes(a.status) })).join('') : `<div class="card">${empty('ยังไม่มีใบสมัคร', 'file')}</div>`}</div>`;
+    <div class="stack">${loading ? `<div class="card">${wait}</div>` : mine.length ? mine.map((a) => appCard(a, v, { canAdd: !['approved', 'rejected'].includes(a.status) })).join('') : `<div class="card">${empty('ยังไม่มีใบสมัคร', 'file')}</div>`}</div>`;
   },
   mount(el) {
     $$('.addfiles', el).forEach((box) => { const a = (store.mine || []).find((x) => x.code === box.dataset.app); bindAddFiles(box, { appId: a.id }); });
@@ -791,7 +793,7 @@ async function enterWith(el, fn) {
     if (!store.relayUrl()) throw new Error('ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน (ผู้ดูแลระบบยังไม่ได้เชื่อมต่อ Relay)');
     await fn();
     closeScanner(); // เข้าสู่ระบบสำเร็จ → ไม่ให้มีหน้าต่างสแกนค้าง
-    toast(`ยินดีต้อนรับ ${store.user.name}`);
+    toast(`ยินดีต้อนรับ ${store.user.name || store.user.username}`);
     location.replace('#/my');
   } catch (e) {
     el.innerHTML = enterCard('เข้าสู่ระบบไม่สำเร็จ', `<div class="success-ic bad">${icon('x')}</div>`) ;
