@@ -111,6 +111,7 @@ function boot() {
   $('#scrim').onclick = () => document.body.classList.remove('nav-open');
   window.addEventListener('hashchange', () => { closeScanner(); document.body.classList.remove('nav-open'); render(); window.scrollTo(0, 0); });
   window.addEventListener('rerender', () => render({ keepScroll: true }));
+  window.addEventListener('authlost', (e) => { toast(e.detail || 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่', 'critical'); location.hash = '#/login'; });
   window.addEventListener('modalclosed', () => { if (pending && !modalOpen()) { pending = false; render({ keepScroll: true }); } });
   store.on((reason) => {
     drawSync();
