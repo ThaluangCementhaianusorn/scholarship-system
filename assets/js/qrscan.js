@@ -137,13 +137,22 @@ export function scanQr({ title = 'สแกน QR Code เข้าสู่ร�
             };
             next();
           })
-          .catch((e) => {
+          .catch(async (e) => {
             if (done) return;
-            const denied = /Permission|NotAllowed|Security/i.test(e?.name || '');
-            const noCam = /NotFound|Overconstrained|NotReadable|Abort/i.test(e?.name || '');
-            showAlt(denied ? 'เบราว์เซอร์ไม่อนุญาตให้ใช้กล้องสด — กด "ถ่ายรูป QR Code" ด้านล่าง ระบบจะอ่านแล้วเข้าสู่ระบบให้ทันที'
-              : noCam ? 'เปิดกล้องไม่ได้ (ไม่พบกล้องหรือกล้องถูกใช้งานอยู่) — ถ่ายรูปหรือเลือกรูป QR Code แทนได้'
-              : `เปิดกล้องไม่สำเร็จ (${e?.message || e}) — ถ่ายรูปหรือเลือกรูป QR Code แทนได้`, !denied);
+            const name = e?.name || '';
+            let text;
+            if (/NotAllowed|Permission|Security/i.test(name)) {
+              let st = '';
+              try { st = (await navigator.permissions.query({ name: 'camera' })).state; } catch {}
+              const inApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
+              text = inApp ? 'เบราว์เซอร์ในแอป (LINE/Facebook) ไม่ให้ใช้กล้อง — กดเมนู ⋮ แล้วเลือก "เปิดในเบราว์เซอร์" (Chrome/Safari) แล้วสแกนใหม่'
+                : st === 'denied' ? 'เว็บนี้ถูกตั้งค่า "บล็อกกล้อง" ไว้ — แตะไอคอนหน้าที่อยู่เว็บ (🔒 หรือ ⚙) → สิทธิ์ → กล้อง → อนุญาต แล้วกด "ลองเปิดกล้องอีกครั้ง"'
+                : st === 'granted' ? 'เครื่องปิดสิทธิ์กล้องของเบราว์เซอร์ไว้ — Windows: การตั้งค่า → ความเป็นส่วนตัว → กล้อง → เปิด "ให้แอปเดสก์ท็อปเข้าถึงกล้อง" / มือถือ: การตั้งค่า → แอป → Chrome → สิทธิ์ → กล้อง → อนุญาต'
+                : 'ยังไม่ได้อนุญาตให้ใช้กล้อง — กด "ลองเปิดกล้องอีกครั้ง" แล้วเลือก "อนุญาต" ในหน้าต่างที่ขึ้นมา';
+            } else if (/NotReadable|Abort/i.test(name)) text = 'กล้องถูกโปรแกรมอื่นใช้อยู่ (เช่น Zoom/Meet/แอปกล้อง) — ปิดโปรแกรมนั้นแล้วกด "ลองเปิดกล้องอีกครั้ง"';
+            else if (/NotFound|Overconstrained/i.test(name)) text = 'ไม่พบกล้องในเครื่องนี้ — ถ่ายรูปหรือเลือกรูป QR Code แทนได้';
+            else text = `เปิดกล้องไม่สำเร็จ (${e?.message || e})`;
+            showAlt(`${text} · หรือใช้ปุ่มถ่ายรูป QR ด้านล่างแทน`, true);
           });
       },
     });
