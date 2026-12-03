@@ -748,22 +748,29 @@ function readDb_(c) {
 function ctx_() { return { now: new Date().toISOString(), id: newId, code: appCode }; }
 
 // แก้ไข db แบบ atomic (lock + retry) แล้วเผยแพร่ public.json
-function commit_(c, fn, message) {
+// pre = { db, sha } ที่อ่านไว้แล้ว (ใช้ในรอบแรก ไม่ต้องดาวน์โหลดฐานข้อมูลซ้ำ — ถ้ามีคนแก้ก่อน GitHub ตอบ 409 แล้วอ่านใหม่เอง)
+function commit_(c, fn, message, pre) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const cur = readDb_(c);
+      const cur = attempt === 0 && pre && pre.sha ? pre : readDb_(c);
+      const before = pubKey_(cur.db);
       const result = fn(cur.db);
       cur.db.meta.updatedAt = new Date().toISOString();
       const code = put_(c, c.repo, DB_PATH, b64text_(JSON.stringify(cur.db, null, 1)), cur.sha, '[db] ' + message);
-      if (code < 300) { publish_(c, cur.db, message); return { db: cur.db, result: result }; }
+      if (code < 300) {
+        if (pubKey_(cur.db) !== before) publish_(c, cur.db, message); // ข้อมูลสาธารณะไม่เปลี่ยน → ไม่ต้องเผยแพร่ใหม่
+        try { qxSync_(cur.db); } catch (e) {}
+        return { db: cur.db, result: result };
+      }
       if (code !== 409 && code !== 422) fail_('บันทึกฐานข้อมูลไม่สำเร็จ (' + code + ')', 500);
       Utilities.sleep(700);
     }
     fail_('ระบบมีผู้ใช้งานพร้อมกันจำนวนมาก กรุณาลองใหม่', 503);
   } finally { lock.releaseLock(); }
 }
+function pubKey_(db) { return JSON.stringify(Object.assign({}, buildPublic(db, { mask: true }), { meta: 0 })); }
 function publish_(c, db, message) {
   const text = JSON.stringify(buildPublic(db, { mask: true }), null, 1);
   for (let i = 0; i < 3; i++) {
@@ -793,8 +800,10 @@ function auth_(c, token) {
   const parts = String(token || '').split('.');
   if (parts.length !== 3 || hmac_(c, parts[0] + '.' + parts[1]) !== parts[2] || Number(parts[1]) < Date.now()) fail_('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่', 401);
   const r = readDb_(c);
+  try { qxSync_(r.db); } catch (e) {} // ปรับดัชนีบัตร QR ให้ตรงกับฐานข้อมูลล่าสุด (ถอนบัตรที่ถูกระงับ)
   const user = r.db.users.find(function (u) { return u.id === parts[0] && u.active !== false; });
   if (!user) fail_('ไม่พบบัญชีผู้ใช้หรือบัญชีถูกระงับ', 401);
+  if (user.role === 'student') { const reg = regFind_(r.db, user.username); if (reg && reg.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 401); }
   return { user: user, db: r.db };
 }
 function optionalAuth_(c, token) { return token ? auth_(c, token).user : null; }
@@ -842,7 +851,7 @@ function tldeeAndDb_(c, payload) {
   const res = UrlFetchApp.fetchAll([tldeeReq_(c, payload), { url: url_(c, c.repo, DB_PATH) + '?ref=' + BRANCH, headers: headers_(c, 'application/vnd.github.raw+json'), muteHttpExceptions: true }]);
   const t = tldeeParse_(res[0]);
   if (res[1].getResponseCode() !== 200) fail_('อ่านข้อมูลจาก GitHub ไม่สำเร็จ (' + res[1].getResponseCode() + ')', 500);
-  return { t: t, db: ensureShape(JSON.parse(res[1].getContentText('UTF-8'))) };
+  return { t: t, db: ensureShape(JSON.parse(res[1].getContentText('UTF-8'))), sha: blobSha_(res[1].getContent()) };
 }
 function tldee_(c, payload) { return tldeeParse_(UrlFetchApp.fetch(c.tldee, tldeeReq_(c, payload))); }
 function tldeeParse_(res) {
@@ -912,11 +921,47 @@ function linkStudent_(c, tu, db0, opt) {
         if (!me.departmentId) me.departmentId = dep;
       }
       return me.id;
-    }, 'เชื่อมบัญชีนักศึกษา ' + sid + ' (คนดีศรีท่าหลวง)');
+    }, 'เชื่อมบัญชีนักศึกษา ' + sid + ' (คนดีศรีท่าหลวง)', db0 && opt.sha ? { db: db, sha: opt.sha } : null);
     db = r.db;
     u = db.users.find(function (x) { return x.username === sid; });
   }
-  return { ok: true, session: sign_(c, u.id), user: safeUser(u), data: dbForUser(db, u) };
+  const su = safeUser(u);
+  try { CacheService.getScriptCache().put('qu_' + u.id, JSON.stringify(su), 21600); } catch (e) {}
+  return { ok: true, session: sign_(c, u.id), user: su, data: dbForUser(db, u) };
+}
+
+// ---------------- ดัชนีบัตร QR ที่ตรวจแล้ว (Script Properties) ----------------
+// QX_<hash> = รหัสบัญชีผู้ใช้ (หรือ "s:<รหัสนักศึกษา>" ถ้ายังไม่มีบัญชี) → สแกนบัตรที่รู้จักแล้วเข้าสู่ระบบได้ทันที
+// ไม่ต้องดาวน์โหลดฐานข้อมูลทั้งไฟล์ (ข้อมูลส่วนตัวโหลดตามมาด้วย getDb ซึ่งตรวจสถานะบัญชีอีกครั้ง)
+const QX = 'QX_';
+function qxKey_(hash) { return QX + String(hash).slice(0, 40); }
+function qxSync_(db) {
+  const p = PropertiesService.getScriptProperties();
+  const stamp = String((db.meta && db.meta.updatedAt) || '');
+  if (!stamp || p.getProperty('QXAT') === stamp) return;
+  const uid = {};
+  db.users.forEach(function (u) { if (u.role === 'student' && u.active !== false) uid[String(u.username).toLowerCase()] = u.id; });
+  const want = {};
+  (db.students || []).forEach(function (s) {
+    if (!s.qrHash || s.active === false) return;
+    const k = String(s.id).toLowerCase();
+    want[qxKey_(s.qrHash)] = uid[k] || ('s:' + s.id);
+  });
+  const all = p.getProperties();
+  const stale = Object.keys(all).filter(function (k) { return k.indexOf(QX) === 0 && !want[k]; });
+  const set = {};
+  Object.keys(want).forEach(function (k) { if (all[k] !== want[k]) set[k] = want[k]; });
+  set.QXAT = stamp;
+  if (stale.length > 30) { // ลบจำนวนมาก → เขียนใหม่ทั้งชุด (คงค่าตั้งค่าอื่นไว้)
+    const keep = {};
+    Object.keys(all).forEach(function (k) { if (k.indexOf(QX) !== 0) keep[k] = all[k]; });
+    Object.keys(want).forEach(function (k) { keep[k] = want[k]; });
+    keep.QXAT = stamp;
+    p.setProperties(keep, true);
+    return;
+  }
+  stale.forEach(function (k) { p.deleteProperty(k); });
+  p.setProperties(set);
 }
 // สแกน QR Code บัตรนักศึกษา (QR เดียวกับระบบคนดีศรีท่าหลวง) → ตรวจสอบกับเซิร์ฟเวอร์ TLDee
 function qrLogin_(c, b) {
@@ -928,23 +973,51 @@ function qrLogin_(c, b) {
   const key = 'qr_' + hash.slice(0, 40);
   const hit = cache.get(key);
   const h = hit ? JSON.parse(hit) : null;
+  // 0) บัตรที่รู้จักแล้ว + มีบัญชีแล้ว → ออกเซสชันทันที (ไม่ต้องอ่านฐานข้อมูล ~1.9 MB) แล้วให้เบราว์เซอร์โหลดข้อมูลตามมา
+  const known = PropertiesService.getScriptProperties().getProperty(qxKey_(hash));
+  if (known && known.indexOf('s:') !== 0) {
+    const cu = cache.get('qu_' + known);
+    const user = cu ? JSON.parse(cu) : { id: known, username: id, name: '', role: 'student' };
+    if (String(user.username).toLowerCase() === id.toLowerCase()) {
+      const r00 = { ok: true, session: sign_(c, known), user: user, data: null, lazy: true };
+      if (h && h.k) r00.tldee = { token: h.k };
+      return r00;
+    }
+  }
   // 1) ทะเบียนนักศึกษาของระบบทุน (คัดลอกจากระบบคนดีศรีท่าหลวง) → ตรวจบัตรได้ทันที ไม่ต้องรอเซิร์ฟเวอร์ภายนอก
-  const db = readDb_(c).db;
+  //    บัตรที่ยังไม่รู้จัก → ตรวจกับระบบคนดีศรีท่าหลวงพร้อมกับอ่านฐานข้อมูล (ไม่ต้องรอทีละขั้น)
+  const askTldee = !known && !h && !!c.tldee;
+  let cur; let t = null;
+  if (askTldee) {
+    const x = tldeeAndDbSafe_(c, { action: 'qrLogin', id: id, sig: sig });
+    cur = { db: x.db, sha: x.sha }; t = x.t;
+  } else cur = readDb_(c);
+  const db = cur.db;
   const reg = regFind_(db, id);
   if (reg && reg.qrHash && reg.qrHash === hash) {
     if (reg.active === false) fail_('บัญชีนี้ถูกระงับการใช้งาน', 403);
-    const r1 = linkStudent_(c, regAsTldee_(db, reg), db);
-    if (h && h.k) r1.tldee = { token: h.k };
+    const r1 = linkStudent_(c, regAsTldee_(db, reg), db, { sha: cur.sha });
+    const k1 = (h && h.k) || (t && t.ok && t.data.token);
+    if (k1) r1.tldee = { token: k1 };
     return r1;
   }
   // 2) บัตรที่ตรวจผ่านแล้วจำไว้ 6 ชั่วโมง
-  if (h) { const r0 = linkStudent_(c, h.u || h, db, { learn: true, hash: hash }); if (h.k) r0.tldee = { token: h.k }; return r0; }
-  // 3) ตรวจกับระบบคนดีศรีท่าหลวง แล้วบันทึกลงทะเบียน (ครั้งถัดไปเร็วขึ้น)
-  const t = tldee_(c, { action: 'qrLogin', id: id, sig: sig });
-  const r = linkStudent_(c, t.user, db, { learn: true, hash: hash });
-  cache.put(key, JSON.stringify({ u: t.user, k: t.token }), 21600);
-  r.tldee = { token: t.token, user: t.user };
+  if (h) { const r0 = linkStudent_(c, h.u || h, db, { learn: true, hash: hash, sha: cur.sha }); if (h.k) r0.tldee = { token: h.k }; return r0; }
+  // 3) ผลตรวจจากระบบคนดีศรีท่าหลวง แล้วบันทึกลงทะเบียน (ครั้งถัดไปเร็วขึ้น)
+  if (!t) t = { ok: true, data: tldee_(c, { action: 'qrLogin', id: id, sig: sig }) };
+  if (!t.ok) fail_(t.error, t.code);
+  const r = linkStudent_(c, t.data.user, db, { learn: true, hash: hash, sha: cur.sha });
+  cache.put(key, JSON.stringify({ u: t.data.user, k: t.data.token }), 21600);
+  r.tldee = { token: t.data.token, user: t.data.user };
   return r;
+}
+// เหมือน tldeeAndDb_ แต่ไม่โยนข้อผิดพลาดของ TLDee ทันที (บัตรอาจอยู่ในทะเบียนแล้ว)
+function tldeeAndDbSafe_(c, payload) {
+  const res = UrlFetchApp.fetchAll([tldeeReq_(c, payload), { url: url_(c, c.repo, DB_PATH) + '?ref=' + BRANCH, headers: headers_(c, 'application/vnd.github.raw+json'), muteHttpExceptions: true }]);
+  if (res[1].getResponseCode() !== 200) fail_('อ่านข้อมูลจาก GitHub ไม่สำเร็จ (' + res[1].getResponseCode() + ')', 500);
+  let t;
+  try { t = { ok: true, data: tldeeParse_(res[0]) }; } catch (e) { t = { ok: false, error: String(e.message || e), code: e.code || 401 }; }
+  return { t: t, db: ensureShape(JSON.parse(res[1].getContentText('UTF-8'))), sha: blobSha_(res[1].getContent()) };
 }
 // เข้าสู่ระบบด้วยเซสชันของระบบคนดีศรีท่าหลวงที่มีอยู่แล้วในเครื่อง
 function tldeeLogin_(c, b) {
@@ -952,7 +1025,7 @@ function tldeeLogin_(c, b) {
   if (!token || token.length > 300) fail_('กรุณาเข้าสู่ระบบคนดีศรีท่าหลวงก่อน', 401);
   const x = tldeeAndDb_(c, { action: 'me', token: token });
   const me = x.t;
-  const r = linkStudent_(c, me, x.db, { learn: true });
+  const r = linkStudent_(c, me, x.db, { learn: true, sha: x.sha });
   r.tldee = { token: token, user: me };
   return r;
 }
