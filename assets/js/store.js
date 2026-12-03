@@ -183,10 +183,14 @@ export const store = {
   async loginStudent(payload, persist = true) {
     const r = await this.relay(payload);
     this.session = { mode: 'relay', session: r.session, user: r.user, persist, tldeeToken: r.tldee?.token || '' };
-    this.setStudentData(r.data);
-    this._privAt = Date.now();
+    if (r.data) { this.setStudentData(r.data); this._privAt = Date.now(); }
+    else Object.assign(this, { mine: null, awards: null, db: null, _privAt: 0 }); // บัตรที่รู้จักแล้ว → เข้าสู่ระบบทันที แล้วโหลดข้อมูลตามมา
     saveSession(this.session);
     this.emit('auth');
+    if (!r.data) this.loadPrivate(true).then(() => { this.error = null; this.emit('data'); }).catch((e) => {
+      if (e.status === 401) { this.logout(); window.dispatchEvent(new CustomEvent('authlost', { detail: e.message })); return; } // บัญชีถูกระงับ → กลับหน้าเข้าสู่ระบบ
+      this.error = e.message; this.emit('sync');
+    });
   },
   loginQr(id, sig, persist = true) { return this.loginStudent({ action: 'qrLogin', id, sig }, persist); },
   // แต้มความดี/เหรียญ (อ่านอย่างเดียว) จากระบบคนดีศรีท่าหลวง ด้วยสิทธิ์ที่ได้ตอนสแกนบัตร
