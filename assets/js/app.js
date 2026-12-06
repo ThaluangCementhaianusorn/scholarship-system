@@ -6,17 +6,18 @@ import * as P from './pages.js';
 import * as A from './admin.js';
 import { registry } from './registry.js';
 import { startStudentScan, closeScanner } from './qrscan.js';
+import { initPwa, installApp } from './mobile.js';
 
 const ROUTES = {
   '': P.dashboard, scholarships: P.scholarships, announcements: P.announcements, sponsors: P.sponsors,
-  recipients: P.recipients, apply: P.apply, track: P.track, qr: P.qr, login: A.login, my: P.my, account: P.account, q: P.qrEnter, sso: P.sso,
+  recipients: P.recipients, apply: P.apply, track: P.track, qr: P.qr, login: A.login, my: P.my, account: P.account, q: P.qrEnter, sso: P.sso, 'print-help': P.printHelp, card: P.card,
   admin: A.overview, 'admin/applications': A.applications, 'admin/scholarships': A.adminScholarships,
   'admin/recipients': A.adminRecipients, 'admin/sponsors': A.adminSponsors, 'admin/announcements': A.adminAnnouncements,
   'admin/reports': A.reports, 'admin/settings': A.settings, 'admin/registry': registry,
 };
 const NAV = [
   ['', 'แดชบอร์ด', 'dashboard'], ['scholarships', 'ทุนการศึกษา', 'award'], ['announcements', 'ประกาศประชาสัมพันธ์', 'megaphone'],
-  ['recipients', 'ผู้ได้รับทุน', 'users'], ['sponsors', 'แหล่งทุน / ผู้สนับสนุน', 'building'], ['qr', 'QR Code สมัครทุน', 'qr'], ['track', 'ติดตามสถานะใบสมัคร', 'search'],
+  ['recipients', 'ผู้ได้รับทุน', 'users'], ['sponsors', 'แหล่งทุน / ผู้สนับสนุน', 'building'], ['qr', 'QR Code สมัครทุน', 'qr'], ['track', 'ติดตามสถานะใบสมัคร', 'search'], ['print-help', 'สั่งพิมพ์ผ่านมือถือ', 'printer'],
 ];
 
 function parse() {
@@ -34,7 +35,8 @@ let current = null; let pending = false;
 function render({ keepScroll = false } = {}) {
   const r = parse();
   let { page } = r;
-  if (page.admin && !store.isStaff) page = store.session ? denied : A.login;
+  let params = r.params;
+  if (page.admin && !store.isStaff) { page = store.session ? denied : A.login; params = ['staff']; }
   else if (page.admin && !store.can(page.admin)) page = denied;
   else if ((page.student && !store.isStudent) || (page.auth && !store.session)) page = A.login;
   else if (page === A.login && store.session) page = store.isStudent ? P.my : A.overview;
@@ -43,8 +45,8 @@ function render({ keepScroll = false } = {}) {
   if (!v) { el.innerHTML = '<div class="loading"><div class="spinner"></div><p>กำลังโหลดข้อมูล...</p></div>'; return; }
   const y = window.scrollY;
   destroyAll();
-  el.innerHTML = page.render(v, r.params);
-  page.mount?.(el, v, r.params);
+  el.innerHTML = page.render(v, params);
+  page.mount?.(el, v, params);
   current = { ...r, page };
   document.title = `${page.title} · ${v.institution?.systemTitle || 'TL Scholarship'}`;
   drawChrome(r.key, v);
@@ -53,20 +55,21 @@ function render({ keepScroll = false } = {}) {
 
 function drawChrome(key, v) {
   const isActive = (k) => key === k || (k === 'admin/settings' && key.startsWith('admin/settings'));
-  const scanAttr = (k) => (k === 'login' && !store.session && store.relayUrl() ? ' data-scan' : '');
+  const scanAttr = () => '';
   const link = ([k, l, ic]) => `<a href="#/${k}" class="${isActive(k) ? 'active' : ''}"${scanAttr(k)}>${icon(ic)}<span>${l}</span></a>`;
   const logo = v.institution?.logo || 'assets/img/logo.png';
   document.querySelectorAll('.brand-logo').forEach((img) => { if (img.getAttribute('src') !== logo) img.src = logo; });
   $('#brandName').textContent = v.institution?.schoolName || '';
   let personal = '';
   if (store.isStaff) personal = `<div class="nav-label">งานทุนการศึกษา (บุคลากร)</div><div class="nav-group">${A.adminTabs().map(([k, l, ic]) => link([`admin${k ? `/${k}` : ''}`, l, ic])).join('')}</div>`;
-  if (store.isStudent) personal = `<div class="nav-label">นักเรียน นักศึกษา</div><div class="nav-group">${link(['my', 'ทุนของฉัน', 'award'])}</div>`;
-  if (!store.session) personal = `<div class="nav-label">นักเรียน นักศึกษา</div><div class="nav-group">${link(['login', 'สแกน QR บัตรนักศึกษา', 'qr'])}</div>`;
+  if (store.isStudent) personal = `<div class="nav-label">นักเรียน นักศึกษา</div><div class="nav-group">${link(['my', 'ทุนของฉัน', 'award'])}${link(['card', 'บัตรนักศึกษา', 'qr'])}</div>`;
+  if (!store.session) personal = `<div class="nav-label">นักเรียน นักศึกษา</div><div class="nav-group">${link(['login', 'เข้าสู่ระบบนักศึกษา', 'graduation'])}</div>`;
   if (store.session) personal += `<div class="nav-group">${link(['account', 'บัญชีของฉัน', 'user'])}</div>`;
   $('#nav').innerHTML = `<div class="nav-group">${NAV.map(link).join('')}</div>${personal}`;
   // แถบเมนูลัดด้านล่าง (มือถือ / จอแนวตั้ง)
-  const mine = store.isStaff ? ['admin', 'งานทุน', 'clipboard'] : store.isStudent ? ['my', 'ทุนของฉัน', 'award'] : ['login', 'สแกน QR', 'qr'];
-  const tabs = [['', 'หน้าแรก', 'dashboard'], ['scholarships', 'ทุน', 'award'], ['announcements', 'ประกาศ', 'megaphone'], mine];
+  const tabs = store.isStudent
+    ? [['', 'หน้าแรก', 'dashboard'], ['scholarships', 'ทุน', 'filePlus'], ['card', 'บัตร', 'qr'], ['my', 'ทุนของฉัน', 'award']]
+    : [['', 'หน้าแรก', 'dashboard'], ['scholarships', 'ทุน', 'award'], ['announcements', 'ประกาศ', 'megaphone'], store.isStaff ? ['admin', 'งานทุน', 'clipboard'] : ['login', 'เข้าสู่ระบบ', 'user']];
   const tabActive = (k) => (k === 'admin' ? key.startsWith('admin') : isActive(k));
   $('#tabbar').innerHTML = tabs.map(([k, l, ic]) => `<a href="#/${k}"${scanAttr(k)} class="${tabActive(k) ? 'active' : ''}"${tabActive(k) ? ' aria-current="page"' : ''}>${icon(ic)}<span>${l}</span></a>`).join('')
     + `<button type="button" id="tabMenu" aria-label="เมนูทั้งหมด">${icon('menu')}<span>เมนู</span></button>`;
@@ -106,6 +109,8 @@ function boot() {
   theme();
   $('#themeBtn').onclick = () => { const dark = theme(); theme(dark ? 'light' : 'dark'); render({ keepScroll: true }); };
   // ปุ่ม "สแกน QR บัตรนักศึกษา" ทุกจุด (แดชบอร์ด แถบบน หน้าเข้าสู่ระบบ)
+  initPwa();
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-install]')) { e.preventDefault(); installApp(); } });
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-scan]'); if (b && !b.disabled) { e.preventDefault(); document.body.classList.remove('nav-open'); startStudentScan(); } });
   $('#menuBtn').onclick = () => document.body.classList.toggle('nav-open');
   $('#scrim').onclick = () => document.body.classList.remove('nav-open');

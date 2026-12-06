@@ -6,6 +6,8 @@ import { printApplication, printReport, printScholarshipPoster } from './print.j
 import { store } from './store.js';
 import { CONFIG } from './config.js';
 import { warmScanner, closeScanner } from './qrscan.js';
+import { studentLoginHtml, mountStudentLogin } from './studentlogin.js';
+import { printGuideHtml, bindPrintGuide, resetPrintGuide, isTouch, isStandalone, onInstallChange, loadQrLib, qrSvg, qrLoginUrl, studentCardHtml, printStudentCards, PRINTER } from './mobile.js';
 
 const deptOpts = (v) => v.departments.map((d) => ({ value: d.id, label: d.name }));
 const deptName = (v, id) => v.departments.find((d) => d.id === id)?.name || '-';
@@ -36,23 +38,42 @@ export const dashboard = {
     const lvlTotal = s.byLevel.reduce((t, l) => t + l.count, 0) || 1;
     const off = (v.officials || {})[dash.year || v.institution?.academicYear];
     const catMax = Math.max(1, ...s.byCategory.map((c) => c.amount));
+    const inst = v.institution || {};
     return `
-    <section class="hero">
-      <img class="hero-logo" src="${esc(v.institution?.logo || 'assets/img/logo.png')}" alt="ตราสัญลักษณ์วิทยาลัย">
-      <div class="hero-text">
-        <span class="eyebrow">${esc(v.institution?.schoolName)}</span>
-        <h1>${esc(v.institution?.systemTitle || 'TL Scholarship Management Dashboard')}</h1>
-        <p>${esc(v.institution?.subtitle || 'ระบบสารสนเทศเพื่อการบริหารจัดการและสรุปผลทุนการศึกษา')}</p>
+    <section class="home-top">
+      <div class="home-hero">
+        <div class="hh-brand"><img class="hh-logo" src="${esc(inst.logo || 'assets/img/logo.png')}" alt="ตราสัญลักษณ์วิทยาลัย"><span>${esc(inst.schoolName || 'วิทยาลัยเทคนิคท่าหลวงซิเมนต์ไทยอนุสรณ์')}</span></div>
+        <h1>ระบบทุนการศึกษา<span>${esc(inst.systemTitle || 'TL Scholarship Management Dashboard')}</span></h1>
+        <p>${esc(inst.subtitle || 'ระบบสารสนเทศเพื่อการบริหารจัดการและสรุปผลทุนการศึกษา')}</p>
+        <div class="hh-stats">
+          <a href="#/scholarships" class="hh-stat live${open.length ? ' on' : ''}"><b>${num(open.length)}</b><span>ทุนเปิดรับ</span></a>
+          <div class="hh-stat"><b>${num(s.students)}</b><span>ผู้รับทุน (คน)</span></div>
+          <div class="hh-stat"><b>${compact(s.total)}</b><span>งบทุน${dash.year ? ` ปี ${esc(dash.year)}` : 'รวม'} (บาท)</span></div>
+        </div>
+        <div class="hh-cta">
+          <a class="btn white xl" href="#/scholarships">${icon('award')}<span>ดูทุนที่เปิดรับ</span></a>
+          <a class="btn glass xl" href="#/track">${icon('search')}<span>ติดตามสถานะใบสมัคร</span></a>
+        </div>
       </div>
-      <div class="hero-actions">
+      ${homeSide(v, open)}
+    </section>
+
+    ${installBanner()}
+
+    <section class="quick" aria-label="เมนูลัด">${quickTiles().map(([k, l, ic, d]) => (k === 'install'
+      ? `<button type="button" class="qt qt-install" data-install>${icon(ic)}<b>${l}</b><small>${d}</small></button>`
+      : `<a class="qt" href="#/${k}">${icon(ic)}<b>${l}</b><small>${d}</small></a>`)).join('')}</section>
+
+    ${openRail(v, open)}
+
+    <section class="sec-head">
+      <div><span class="eyebrow">${icon('chart')} แดชบอร์ด</span><h2>ภาพรวมทุนการศึกษา</h2><p>งบประมาณ จำนวนทุน และผู้รับทุน ${dash.year ? `ปีการศึกษา ${esc(dash.year)}` : 'ทุกปีการศึกษา'}</p></div>
+      <div class="sec-tools">
         ${yearSelect(v, dash.year, 'yearSel', 'select-pill')}
         ${catSelect(v, dash.cat, 'catSel', 'select-pill')}
         <button class="btn ghost" data-print="summary">${icon('printer')} รายงาน PDF</button>
-        <a class="btn primary" href="#/scholarships">${icon('award')} ทุนที่เปิดรับ <span class="pill">${open.length}</span></a>
       </div>
     </section>
-
-    ${studentStrip(v, open)}
 
     ${kpiBoard(v, s, open, extPct)}
 
@@ -114,7 +135,11 @@ export const dashboard = {
     yearlyStacked('cYear', s.byYear);
     rankBars('cDept', s.byDept);
     countUp(el);
-    if (!store.session && store.relayUrl()) warmScanner();
+    if (!store.session) mountStudentLogin(el, () => { location.hash = '#/my'; });
+    $$('[data-detail]', el).forEach((b) => (b.onclick = () => schDetail(v, b.dataset.detail)));
+    $('[data-dismiss-install]', el)?.addEventListener('click', () => { try { localStorage.setItem('tl_install_dismiss', '1'); } catch {} $('.inst-banner', el)?.remove(); });
+    if (offInstall) offInstall();
+    offInstall = onInstallChange(() => { if (el.isConnected) $$('.inst-banner, .qt-install', el).forEach((n) => (n.hidden = isStandalone())); });
     $('#yearSel', el).onchange = (e) => { dash.year = e.target.value; rerender(); };
     $('#catSel', el).onchange = (e) => { dash.cat = e.target.value; rerender(); };
     $$('[data-print]', el).forEach((b) => (b.onclick = () => printReport(b.dataset.print, v, { year: dash.year, categoryId: dash.cat })));
@@ -127,18 +152,54 @@ function officialsCard(off, year) {
   if (!people.length) return '';
   return `<article class="card"><header class="card-head"><div><h3>${icon('users')} ผู้บริหารและผู้รับผิดชอบงานทุนการศึกษา</h3><p>ปีการศึกษา ${esc(year)}</p></div></header><div class="people">${people.join('')}</div></article>`;
 }
-// ---------- แถบนักเรียน นักศึกษา (สแกน QR บัตรนักศึกษา / ทุนของฉัน) ----------
-function studentStrip(v, open) {
-  if (store.isStaff) return '';
-  if (store.isStudent) {
-    return `<section class="qr-strip in"><span class="qr-strip-ic">${icon('graduation')}</span>
-      <div><b>สวัสดี ${esc(store.user.name)}</b><small>ดูประวัติทุนที่ได้รับ สถานะใบสมัคร และทุนที่เปิดรับ ${num(open.length)} ทุน</small></div>
-      <a class="btn primary lg" href="#/my">${icon('award')} ทุนของฉัน</a></section>`;
-  }
-  if (!store.relayUrl()) return '';
-  return `<section class="qr-strip"><span class="qr-strip-ic">${icon('qr')}</span>
-    <div><b>นักเรียน นักศึกษา — สแกน QR Code บัตรนักศึกษา</b><small>เข้าสู่ระบบทันทีด้วยบัตรเดียวกับระบบคนดีศรีท่าหลวง ดูทุนที่ได้รับ และสมัครขอรับทุน</small></div>
-    <button type="button" class="btn primary lg" data-scan>${icon('qr')} สแกน QR Code</button></section>`;
+// ---------- หน้าแรก: กล่องเข้าสู่ระบบ / ทักทาย, เมนูลัด, ทุนที่เปิดรับ ----------
+let offInstall = null;
+const compact = (n) => { n = Number(n) || 0; return n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, '')} ล้าน` : num(n); };
+const initialOf = (name) => String(name || '?').replace(/^(นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.)\s*/, '').charAt(0) || '?';
+function homeSide(v, open) {
+  const u = store.user;
+  if (!u) return `<aside class="card home-side">${studentLoginHtml({ title: 'นักเรียน นักศึกษา เข้าสู่ระบบ', sub: 'สแกน QR Code บนบัตร หรือกรอกรหัสนักศึกษาและรหัสผ่าน' })}</aside>`;
+  const btns = store.isStudent
+    ? [['my', 'ทุนของฉัน', 'award', 'primary'], ['card', 'บัตรนักศึกษา', 'qr', ''], ['scholarships', `สมัครทุน (${num(open.length)})`, 'send', '']]
+    : [['admin', 'งานทุนการศึกษา', 'clipboard', 'primary'], ['admin/applications', 'ใบสมัคร', 'file', ''], ['account', 'บัญชีของฉัน', 'user', '']];
+  return `<aside class="card home-side hs-user">
+    <div class="hs-who"><div class="hs-avatar">${esc(initialOf(u.name))}</div><div><small>สวัสดี</small><b>${esc(u.name || u.username)}</b><span>${esc(ROLES[u.role]?.label || '')}${store.isStudent ? ` · รหัส ${esc(u.username)}` : ''}</span></div></div>
+    <div class="hs-btns">${btns.map(([k, l, ic, c]) => `<a class="btn ${c} block lg" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')}</div>
+  </aside>`;
+}
+function quickTiles() {
+  const t = [
+    ['scholarships', 'ทุนการศึกษา', 'award', 'ค้นหา & สมัคร'],
+    ['announcements', 'ประกาศ', 'megaphone', 'ข่าวทุนล่าสุด'],
+    ['track', 'ติดตามสถานะ', 'search', 'ใบสมัครของฉัน'],
+    ['recipients', 'ผู้ได้รับทุน', 'users', 'รายชื่อประกาศผล'],
+    store.isStudent ? ['card', 'บัตรนักศึกษา', 'qr', 'QR เข้าสู่ระบบ'] : ['qr', 'QR สมัครทุน', 'qr', 'สแกนเพื่อสมัคร'],
+    ['sponsors', 'แหล่งทุน', 'building', 'ผู้สนับสนุน'],
+    ['print-help', 'สั่งพิมพ์มือถือ', 'printer', 'Wi-Fi · Canon'],
+  ];
+  if (!isStandalone()) t.push(['install', 'ติดตั้งแอป', 'download', 'ใช้บนมือถือ']);
+  return t;
+}
+function installBanner() {
+  let off = false;
+  try { off = localStorage.getItem('tl_install_dismiss') === '1'; } catch {}
+  if (off || isStandalone() || !isTouch()) return '';
+  return `<section class="inst-banner"><img src="assets/img/logo-192.png" alt=""><div><b>ติดตั้งแอป TL Scholarship</b><small>เปิดใช้งานจากหน้าจอโฮม เร็วขึ้น เหมือนแอปทั่วไป</small></div>
+    <button type="button" class="btn primary" data-install>${icon('download')} ติดตั้ง</button><button type="button" class="icon-btn" data-dismiss-install aria-label="ปิด">${icon('x')}</button></section>`;
+}
+function openRail(v, open) {
+  if (!open.length) return '';
+  return `<section class="rail-wrap"><header class="sec-head slim"><div><h2>${icon('filePlus')} ทุนที่เปิดรับขณะนี้</h2></div><a class="link" href="#/scholarships">ดูทั้งหมด ${icon('arrowRight')}</a></header>
+    <div class="rail">${open.slice(0, 8).map((x) => {
+      const d = daysLeft(x.deadline);
+      return `<article class="rail-card">
+        <div class="rc-top">${catName(v, x.categoryId) ? `<span class="rc-cat">${esc(catName(v, x.categoryId))}</span>` : ''}${d !== null ? `<span class="rc-days${d <= 7 ? ' soon' : ''}">${icon('clock')} ${d <= 0 ? 'วันสุดท้าย' : `เหลือ ${d} วัน`}</span>` : ''}</div>
+        <h3>${esc(x.title)}</h3>
+        <p class="rc-sp">${icon('building')} ${esc(sponsor(v, x.sponsorId).name || '-')}</p>
+        <div class="rc-amt"><b>${num(x.amount)}</b> บาท/ทุน <span>· ${num(x.quota)} ทุน</span></div>
+        <div class="rc-act"><button class="btn ghost" data-detail="${esc(x.id)}">รายละเอียด</button><a class="btn primary" href="#/apply/${esc(x.id)}">${icon('send')} สมัคร</a></div>
+      </article>`;
+    }).join('')}</div></section>`;
 }
 
 // ---------- การ์ดสรุปตัวเลข + กราฟขนาดเล็ก ----------
@@ -742,7 +803,7 @@ export const my = {
     return `<section class="me-hero card">
       <div class="me-avatar" aria-hidden="true">${esc(initial)}</div>
       <div class="me-id"><span class="eyebrow">${icon('graduation')} นักเรียน นักศึกษา</span><h1>${esc(u.name || u.username)}</h1>
-        <p>รหัส <b>${esc(u.username)}</b>${u.level ? ` · ${esc(u.level)}${u.classYear ? ` ปีที่ ${esc(u.classYear)}` : ''}` : ''}${u.departmentId ? ` · ${esc(dept)}` : ''}</p></div>
+        <a class="btn glass sm me-cardbtn" href="#/card">${icon('qr')} บัตรนักศึกษา</a><p>รหัส <b>${esc(u.username)}</b>${u.level ? ` · ${esc(u.level)}${u.classYear ? ` ปีที่ ${esc(u.classYear)}` : ''}` : ''}${u.departmentId ? ` · ${esc(dept)}` : ''}</p></div>
       <div class="me-tldee" id="tldeeBox"><div class="skeleton"></div></div>
     </section>
     <section class="me-kpis">
@@ -810,6 +871,72 @@ export const qrEnter = {
 };
 // ลิงก์เดิม #/sso → หน้าเข้าสู่ระบบ (แต่ละระบบเข้าสู่ระบบแยกกัน)
 export const sso = { title: 'เข้าสู่ระบบ', live: false, render: () => '', mount() { location.replace('#/login'); } };
+
+// ======================= สั่งพิมพ์ผ่านมือถือ =======================
+export const printHelp = {
+  title: 'สั่งพิมพ์ผ่านมือถือ', live: false,
+  render() {
+    const docs = [
+      ['เอกสารใบสมัครทุน', 'เปิดใบสมัคร → ปุ่ม "พิมพ์ / PDF"', store.isStudent ? '#/my' : '#/track', 'file'],
+      ['รายงานสรุปทุนการศึกษา', 'หน้าแรก → ปุ่ม "รายงาน PDF"', '#/', 'chart'],
+      ['โปสเตอร์ประกาศทุน', 'ทุนการศึกษา → รายละเอียด → พิมพ์โปสเตอร์', '#/scholarships', 'image'],
+      store.isStudent ? ['บัตรนักศึกษา (QR)', 'บัตรนักศึกษา → ปุ่ม "พิมพ์บัตร"', '#/card', 'qr'] : ['QR Code สมัครทุน', 'หน้า QR Code → พิมพ์', '#/qr', 'qr'],
+    ];
+    return `<header class="page-head"><div><span class="eyebrow">${icon('printer')} มือถือ · แท็บเล็ต (iOS / Android)</span><h1>สั่งพิมพ์ผ่านมือถือ</h1><p>เชื่อมต่อเครื่องพิมพ์ ${esc(PRINTER.model)} ผ่าน Wi-Fi สำหรับมือถือและแท็บเล็ต แล้วสั่งพิมพ์เอกสารจากระบบได้ทันที</p></div></header>
+    <div class="grid g-3-2">
+      <article class="card">${printGuideHtml()}</article>
+      <div class="stack">
+        <article class="card"><h3>${icon('file')} เอกสารที่สั่งพิมพ์ได้</h3>
+          <ul class="doc-list">${docs.map(([t, d, h, ic]) => `<li><a href="${h}"><span class="dl-ic">${icon(ic)}</span><div><b>${t}</b><small>${d}</small></div>${icon('arrowRight')}</a></li>`).join('')}</ul>
+          <p class="muted small">เมื่อกดพิมพ์บนมือถือ ระบบจะแสดงขั้นตอนเชื่อมต่อเครื่องพิมพ์ให้ก่อนทุกครั้ง</p>
+          <button type="button" class="btn ghost sm" id="pgReset">${icon('refresh')} แสดงขั้นตอนก่อนพิมพ์อีกครั้ง</button></article>
+        <article class="card inst-card"><h3>${icon('download')} ติดตั้งแอปพลิเคชัน</h3>
+          <p class="muted">ติดตั้ง TL Scholarship ไว้บนหน้าจอโฮมของมือถือ/แท็บเล็ต เปิดใช้งานได้เร็วเหมือนแอปทั่วไป</p>
+          <button type="button" class="btn primary block lg" data-install ${isStandalone() ? 'disabled' : ''}>${icon('download')} ${isStandalone() ? 'ติดตั้งแล้ว' : 'ติดตั้งแอปบนมือถือ'}</button></article>
+      </div>
+    </div>`;
+  },
+  mount(el) {
+    bindPrintGuide(el);
+    $('#pgReset', el).onclick = () => { resetPrintGuide(); toast('จะแสดงขั้นตอนเชื่อมต่อเครื่องพิมพ์ก่อนพิมพ์ทุกครั้ง'); };
+  },
+};
+
+// ======================= บัตรนักศึกษา (ดิจิทัล + พิมพ์) =======================
+export const card = {
+  title: 'บัตรนักศึกษา', live: false, student: true,
+  render(v) {
+    const u = store.user || {};
+    const data = { id: u.username, name: u.name, level: u.level, classYear: u.classYear, dept: u.departmentId ? deptName(v, u.departmentId).replace('แผนกวิชา', '') : '' };
+    return `<header class="page-head"><div><span class="eyebrow">${icon('qr')} บัตรนักเรียน นักศึกษา</span><h1>บัตรนักศึกษาของฉัน</h1><p>แสดงบัตรนี้ หรือสแกน QR Code เพื่อเข้าสู่ระบบทุนการศึกษา · สั่งพิมพ์ผ่านมือถือได้</p></div></header>
+    <section class="idc-stage"><div class="idc-live" id="myCard">${studentCardHtml(data, '<span class="idc-qrbox"><span class="spinner"></span></span>', { logo: v.institution?.logo || 'assets/img/logo-128.png', year: v.institution?.academicYear || '' })}</div></section>
+    <div class="card-actions">
+      <button type="button" class="btn primary xl" id="cardPrint" disabled>${icon('printer')}<span>พิมพ์บัตร</span></button>
+      <button type="button" class="btn xl" id="cardZoom" disabled>${icon('eye')}<span>ขยาย QR</span></button>
+    </div>
+    <div class="notice tone-warning">${icon('shield')}<div><b>QR Code นี้ใช้เข้าสู่ระบบแทนรหัสผ่าน</b><p>อย่าส่งต่อหรือโพสต์รูปบัตรลงสื่อสังคมออนไลน์ หากบัตรสูญหายแจ้งครูที่ปรึกษาเพื่อออกบัตรใหม่</p></div></div>`;
+  },
+  async mount(el, v) {
+    const u = store.user || {};
+    const box = $('.idc-qrbox', el);
+    let sig = '';
+    try { await loadQrLib(); sig = await store.myQrSig(); } catch {}
+    if (!box.isConnected) return;
+    if (!sig) {
+      box.outerHTML = '<span class="idc-noqr">ไม่พบ QR</span>';
+      $('#myCard', el).insertAdjacentHTML('afterend', `<p class="muted center">ไม่พบข้อมูล QR Code — ออกจากระบบแล้ว<b>สแกนบัตรนักศึกษาเดิม</b>หรือเข้าสู่ระบบด้วยรหัสนักศึกษาอีกครั้ง หรือดูบัตรในระบบคนดีศรีท่าหลวง</p><div class="center"><a class="btn ghost" href="${esc(CONFIG.tldeeSite)}" target="_blank" rel="noopener">${icon('link')} เปิดระบบคนดีศรีท่าหลวง</a></div>`);
+      return;
+    }
+    const url = qrLoginUrl(u.username, sig);
+    box.outerHTML = qrSvg(url);
+    const data = { id: u.username, name: u.name, level: u.level, classYear: u.classYear, dept: u.departmentId ? deptName(v, u.departmentId).replace('แผนกวิชา', '') : '' };
+    const opt = { logo: v.institution?.logo || 'assets/img/logo-128.png', year: v.institution?.academicYear || '' };
+    const pb = $('#cardPrint', el); const zb = $('#cardZoom', el);
+    pb.disabled = zb.disabled = false;
+    pb.onclick = () => printStudentCards([{ s: data, qr: qrSvg(url) }], opt);
+    zb.onclick = () => modal({ title: 'QR Code เข้าสู่ระบบ', size: 'sm', body: `<div class="qr-zoom">${qrSvg(url)}<b>${esc(u.name || '')}</b><code>${esc(u.username)}</code></div>` });
+  },
+};
 
 // ======================= ACCOUNT =======================
 export const account = {

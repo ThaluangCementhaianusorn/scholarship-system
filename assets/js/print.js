@@ -1,10 +1,13 @@
 // ส่งออกเอกสาร PDF ขนาด A4 (ใช้ระบบพิมพ์ของเบราว์เซอร์ → "บันทึกเป็น PDF" รองรับภาษาไทยสมบูรณ์)
 import { esc, num, baht, thDate, qrDataUrl, applyUrl } from './ui.js';
 import { STATUS, STAGES, TYPES, stats } from './model.js';
+import { beforePrint } from './mobile.js';
 
 export const logoUrl = (view) => view?.institution?.logo || 'assets/img/logo.png';
 
-function run(title, html) {
+// มือถือ/แท็บเล็ต → แสดงขั้นตอนเชื่อมต่อเครื่องพิมพ์ผ่าน Wi-Fi ก่อนพิมพ์
+function run(title, html) { beforePrint(() => runNow(title, html)); }
+function runNow(title, html) {
   let root = document.getElementById('print-root');
   if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.append(root); }
   root.innerHTML = html;

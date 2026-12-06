@@ -1,0 +1,23 @@
+{
+  "name": "TL Scholarship · ระบบทุนการศึกษา วิทยาลัยเทคนิคท่าหลวงซิเมนต์ไทยอนุสรณ์",
+  "short_name": "ทุน TL",
+  "description": "ระบบสารสนเทศเพื่อการบริหารจัดการและสรุปผลทุนการศึกษา",
+  "id": "./",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e2470",
+  "theme_color": "#13288f",
+  "lang": "th",
+  "icons": [
+    { "src": "assets/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "ทุนที่เปิดรับ", "url": "./#/scholarships", "icons": [{ "src": "assets/img/icon-192.png", "sizes": "192x192" }] },
+    { "name": "บัตรนักศึกษา", "url": "./#/card", "icons": [{ "src": "assets/img/icon-192.png", "sizes": "192x192" }] },
+    { "name": "สั่งพิมพ์ผ่านมือถือ", "url": "./#/print-help", "icons": [{ "src": "assets/img/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

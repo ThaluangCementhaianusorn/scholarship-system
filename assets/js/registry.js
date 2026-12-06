@@ -6,6 +6,7 @@ import { LEVELS, STATUS } from './model.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
 import { shell, run, appDetail, downloadCSV, opt } from './admin.js';
+import { loadQrLib, qrSvg, qrLoginUrl, studentCardHtml, printStudentCards } from './mobile.js';
 
 const db = () => store.db;
 const rerender = () => window.dispatchEvent(new Event('rerender'));
@@ -18,37 +19,23 @@ const advName = (id) => db().advisors.find((a) => a.id === id)?.name || '';
 const hasQr = (s) => !!(s.qrHash || s.qr);
 const hasSig = (s) => /^[0-9a-f]{12}$/.test(s.qrSig || '');
 
-// ---------- บัตร QR เข้าสู่ระบบ (สแกนด้วยกล้องมือถือ → เปิดระบบทุนและเข้าสู่ระบบอัตโนมัติ) ----------
-const loginUrl = (s) => `${location.origin}${location.pathname}#/q/${encodeURIComponent(s.id)}/${s.qrSig}`;
-const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
-let qrLibP = null;
-function loadQrLib() {
-  if (window.qrcode) return Promise.resolve();
-  qrLibP = qrLibP || new Promise((ok, bad) => document.head.append(Object.assign(document.createElement('script'), { src: QR_LIB, onload: ok, onerror: () => { qrLibP = null; bad(new Error('โหลดตัวสร้าง QR Code ไม่สำเร็จ')); } })));
-  return qrLibP;
-}
-/** SVG ของ QR Code (ขยายเต็มกล่องได้) — ต้องโหลด loadQrLib() ก่อน */
-function qrSvg(text) {
-  const q = window.qrcode(0, 'M'); q.addData(text); q.make();
-  const n = q.getModuleCount(); const m = 2; let d = '';
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + m * 2} ${n + m * 2}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
-}
+// ---------- บัตรนักศึกษา + QR เข้าสู่ระบบ (สแกนด้วยกล้องมือถือ → เปิดระบบทุนและเข้าสู่ระบบอัตโนมัติ) ----------
+const loginUrl = (s) => qrLoginUrl(s.id, s.qrSig);
+const cardData = (s) => ({ id: s.id, name: s.name, level: s.level, classYear: s.classYear, dept: deptShort(s) });
+const cardOpt = () => ({ logo: db().institution?.logo || 'assets/img/logo-128.png', year: db().institution?.academicYear || '' });
 /** เติมรูป QR ลงทุกช่อง [data-qr="<รหัส>"] ในหน้า */
 async function fillQrs(root) {
   const boxes = $$('[data-qr]', root); if (!boxes.length) return;
   try { await loadQrLib(); } catch (e) { boxes.forEach((b) => (b.textContent = e.message)); return; }
   const byId = new Map(db().students.map((s) => [s.id, s]));
-  for (const b of boxes) { const s = byId.get(b.dataset.qr); if (s && hasSig(s)) b.innerHTML = qrSvg(loginUrl(s)); }
+  for (const b of boxes) { const s = byId.get(b.dataset.qr); if (s && hasSig(s)) b.outerHTML = qrSvg(loginUrl(s)); }
 }
-const cardHtml = (s) => `<div class="qr-card"><div class="qr-card-head"><b>${esc(CONFIG.orgShort || 'วิทยาลัยเทคนิคท่าหลวงซิเมนต์ไทยอนุสรณ์')}</b><small>บัตรเข้าสู่ระบบทุนการศึกษา</small></div>
-  <div class="qr-img" data-qr="${esc(s.id)}">${hasSig(s) ? '' : '<span class="muted small">ยังไม่มีข้อมูล QR</span>'}</div>
-  <div class="qr-card-body"><b>${esc(s.name || '-')}</b><code>${esc(s.id)}</code><small class="muted">${esc(s.level || '')}${esc(s.classYear || '')} · ${esc(deptShort(s))}</small></div></div>`;
+const cardHtml = (s) => `<div class="qr-card" data-sid="${esc(s.id)}">${studentCardHtml(cardData(s), hasSig(s) ? `<span class="idc-qrbox" data-qr="${esc(s.id)}"></span>` : '', cardOpt())}</div>`;
 
 function showStudentQr(s) {
   if (!hasSig(s)) return toast('นักศึกษาคนนี้ยังไม่มีข้อมูล QR — ไปที่ "นำเข้า / ตั้งค่า" แล้วกดดึงข้อมูลจากระบบคนดีศรีท่าหลวงอีกครั้ง', 'warning');
   modal({
-    title: `บัตร QR เข้าสู่ระบบ · ${s.name}`, size: 'sm',
+    title: `บัตรนักศึกษา · ${s.name}`, size: 'sm',
     body: `<div class="qr-single">${cardHtml(s)}</div><p class="muted small center">สแกนด้วยกล้องมือถือ หรือปุ่ม "สแกน QR Code บัตรนักศึกษา" ในระบบ → เข้าสู่ระบบทุนอัตโนมัติ</p>`,
     actions: `<button class="btn ghost" data-copy>${icon('link')} คัดลอกลิงก์</button><button class="btn primary" data-print>${icon('printer')} พิมพ์บัตร</button>`,
     onMount(m) {
@@ -59,26 +46,12 @@ function showStudentQr(s) {
   });
 }
 
-// พิมพ์บัตร QR (A4 แผ่นละ 8 บัตร)
+// พิมพ์บัตรนักศึกษา (A4 แผ่นละ 10 ใบ ขนาดบัตรจริง 85.6 × 54 มม.)
 async function printCards(list) {
   list = list.filter(hasSig);
   if (!list.length) return toast('ไม่มีนักศึกษาที่มีข้อมูล QR ในรายการนี้', 'warning');
-  const w = window.open('', '_blank');
-  if (!w) return toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — กรุณาอนุญาต pop-up', 'warning');
-  w.document.write('<p style="font-family:sans-serif">กำลังสร้างบัตร QR...</p>');
-  try { await loadQrLib(); } catch (e) { w.close(); return toast(e.message, 'critical'); }
-  const org = esc(CONFIG.orgShort || 'วิทยาลัยเทคนิคท่าหลวงซิเมนต์ไทยอนุสรณ์');
-  const cards = list.map((s) => `<div class="c"><div class="h"><b>${org}</b><small>บัตรเข้าสู่ระบบทุนการศึกษา</small></div><div class="q">${qrSvg(loginUrl(s))}</div><div class="n"><b>${esc(s.name || '-')}</b><span>${esc(s.id)}</span><small>${esc(s.level || '')}${esc(s.classYear || '')} · ${esc(deptShort(s))}</small></div></div>`).join('');
-  w.document.open();
-  w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>บัตร QR นักศึกษา (${list.length} ใบ)</title>
-<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600&display=swap" rel="stylesheet"><style>
-@page{size:A4;margin:10mm}*{box-sizing:border-box}body{margin:0;font-family:Anuphan,sans-serif;color:#111}
-.g{display:grid;grid-template-columns:repeat(2,1fr);gap:6mm}
-.c{border:1px dashed #999;border-radius:4mm;padding:4mm;display:grid;grid-template-columns:34mm 1fr;grid-template-rows:auto 1fr;gap:2mm 4mm;height:62mm;break-inside:avoid}
-.h{grid-column:1/3;border-bottom:2px solid #D99B26;padding-bottom:1.5mm;font-size:10pt;line-height:1.3}.h small{display:block;color:#555;font-size:8.5pt}
-.q svg{width:34mm;height:34mm;display:block}.n{display:flex;flex-direction:column;justify-content:center;gap:1mm;font-size:10.5pt}.n span{font-family:monospace;font-size:11pt}.n small{color:#555;font-size:9pt}
-</style></head><body><div class="g">${cards}</div><script>document.fonts.ready.then(function(){setTimeout(function(){print()},300)})<\/script></body></html>`);
-  w.document.close();
+  try { await loadQrLib(); } catch (e) { return toast(e.message, 'critical'); }
+  printStudentCards(list.map((s) => ({ s: cardData(s), qr: qrSvg(loginUrl(s)) })), cardOpt());
 }
 
 // ประวัติทุน/ใบสมัครรายคน (คำนวณครั้งเดียวต่อข้อมูลชุดหนึ่ง)
@@ -195,7 +168,7 @@ function mountStudents(el) {
   $$('[data-view-mode]', el).forEach((b) => (b.onclick = () => { st.view = b.dataset.viewMode; st.limit = st.view === 'cards' ? 60 : 100; rerender(); }));
   $('#printQr', el).onclick = () => printCards(filteredStudents());
   $$('[data-sqr]', el).forEach((b) => (b.onclick = () => showStudentQr(db().students.find((s) => s.id === b.dataset.sqr))));
-  $$('.qr-card', el).forEach((c) => (c.onclick = () => { const id = c.querySelector('[data-qr]')?.dataset.qr; if (id) studentProfile(id); }));
+  $$('.qr-card', el).forEach((c) => (c.onclick = () => { const id = c.dataset.sid; if (id) studentProfile(id); }));
   fillQrs(el);
   $$('[data-view]', el).forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest('button')) studentProfile(tr.dataset.view); }));
   $$('[data-sedit]', el).forEach((b) => (b.onclick = () => editStudent(db().students.find((s) => s.id === b.dataset.sedit))));

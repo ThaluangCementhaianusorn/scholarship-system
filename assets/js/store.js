@@ -180,9 +180,9 @@ export const store = {
 
   // ---------- นักศึกษา: QR Code บัตรนักศึกษา ----------
   // ใช้บัตร QR และฐานข้อมูลนักศึกษาเดียวกับระบบคนดีศรีท่าหลวง แต่เข้าสู่ระบบแยกกัน (ไม่เข้าสู่ระบบคนดีศรีท่าหลวงให้ด้วย)
-  async loginStudent(payload, persist = true) {
+  async loginStudent(payload, persist = true, extra = {}) {
     const r = await this.relay(payload);
-    this.session = { mode: 'relay', session: r.session, user: r.user, persist, tldeeToken: r.tldee?.token || '' };
+    this.session = { mode: 'relay', session: r.session, user: r.user, persist, tldeeToken: r.tldee?.token || '', ...extra };
     if (r.data) { this.setStudentData(r.data); this._privAt = Date.now(); }
     else Object.assign(this, { mine: null, awards: null, db: null, _privAt: 0 }); // บัตรที่รู้จักแล้ว → เข้าสู่ระบบทันที แล้วโหลดข้อมูลตามมา
     saveSession(this.session);
@@ -192,7 +192,50 @@ export const store = {
       this.error = e.message; this.emit('sync');
     });
   },
-  loginQr(id, sig, persist = true) { return this.loginStudent({ action: 'qrLogin', id, sig }, persist); },
+  loginQr(id, sig, persist = true) { return this.loginStudent({ action: 'qrLogin', id, sig }, persist, { qrSig: sig }); },
+  // นักศึกษา: รหัสนักศึกษา + รหัสผ่าน (บัญชีเดียวกับระบบคนดีศรีท่าหลวง) → ตรวจกับ TLDee แล้วให้ Relay ออกเซสชันระบบทุน
+  async loginStudentPassword(id, password, persist = true) {
+    id = String(id || '').trim();
+    if (!id || !password) throw new Error('กรุณากรอกรหัสนักศึกษาและรหัสผ่าน');
+    if (!this.relayUrl()) throw new Error('ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน (ผู้ดูแลระบบยังไม่ได้เชื่อมต่อ Relay)');
+    let t = null; let tErr = '';
+    if (CONFIG.tldeeApi) {
+      try {
+        const r = await fetch(CONFIG.tldeeApi, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'login', id, password }) });
+        const j = await r.json();
+        if (j.ok) t = j.data; else tErr = j.error || '';
+      } catch { tErr = 'เชื่อมต่อระบบคนดีศรีท่าหลวงไม่สำเร็จ'; }
+    }
+    if (t?.token && t.user?.role === 'student') {
+      await this.loginStudent({ action: 'tldeeLogin', token: t.token }, persist, { tldeeToken: t.token });
+      return;
+    }
+    // สำรอง: บัญชีนักศึกษาที่ตั้งรหัสผ่านไว้ในระบบทุนเอง
+    try {
+      const r = await this.relay({ action: 'login', username: id.toLowerCase(), password });
+      this.session = { mode: 'relay', session: r.session, user: r.user, persist };
+      await this.loadPrivate(true);
+      saveSession(this.session);
+      this.emit('auth');
+    } catch (e) {
+      this.session = null;
+      if (t?.user && t.user.role !== 'student') throw new Error('บัญชีนี้ไม่ใช่บัญชีนักเรียน นักศึกษา — บุคลากรโปรดเข้าสู่ระบบที่แท็บ "บุคลากร"');
+      throw new Error(tErr || e.message || 'รหัสนักศึกษาหรือรหัสผ่านไม่ถูกต้อง');
+    }
+  },
+  // บัตรนักศึกษาของฉัน: ลายเซ็น QR จากการสแกนบัตร หรือขอจากระบบคนดีศรีท่าหลวง
+  async myQrSig() {
+    if (!this.isStudent) return '';
+    if (/^[0-9a-f]{12}$/.test(this.session?.qrSig || '')) return this.session.qrSig;
+    const token = this.session?.tldeeToken;
+    if (!token || !CONFIG.tldeeApi) return '';
+    const r = await fetch(CONFIG.tldeeApi, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'qrCodes', token }) });
+    const j = await r.json();
+    const me = j.ok && (j.data || []).find((x) => String(x.id).toLowerCase() === String(this.user?.username).toLowerCase());
+    const sig = String(me?.sig || '').toLowerCase();
+    if (/^[0-9a-f]{12}$/.test(sig)) { this.session.qrSig = sig; saveSession(this.session); }
+    return this.session.qrSig || '';
+  },
   // แต้มความดี/เหรียญ (อ่านอย่างเดียว) จากระบบคนดีศรีท่าหลวง ด้วยสิทธิ์ที่ได้ตอนสแกนบัตร
   async tldeeProfile() {
     const token = this.session?.tldeeToken;

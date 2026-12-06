@@ -5,7 +5,7 @@ import { appVisible } from './ops.js';
 import { printApplication, printReport } from './print.js';
 import { store, hashPassword, newSalt } from './store.js';
 import { CONFIG } from './config.js';
-import { warmScanner } from './qrscan.js';
+import { studentLoginHtml, mountStudentLogin } from './studentlogin.js';
 
 const TABS = [
   ['', 'ภาพรวม', 'dashboard', 'staff'], ['applications', 'ใบสมัคร/พิจารณาทุน', 'clipboard', 'viewApps'], ['scholarships', 'ทุนการศึกษา', 'award', 'scholarships'],
@@ -37,7 +37,8 @@ export function shell(tab, inner) {
 // ======================= LOGIN =======================
 export const login = {
   title: 'เข้าสู่ระบบ', live: false,
-  render() {
+  render(v, params = []) {
+    const staff = params[0] === 'staff';
     const accounts = store.loginAccounts();
     const ready = accounts.length > 0 || !!store.relayUrl();
     const tokenUrl = `https://github.com/settings/personal-access-tokens/new?name=${encodeURIComponent('TL Scholarship')}&description=${encodeURIComponent('TL Scholarship web app (scholarship-db + scholarship-system)')}&target_name=${encodeURIComponent(CONFIG.owner)}&expires_in=none&contents=write`;
@@ -46,7 +47,9 @@ export const login = {
       <img class="login-logo" src="${esc(store.view()?.institution?.logo || 'assets/img/logo.png')}" alt="">
       <h1>เข้าสู่ระบบ</h1>
       <p class="muted">${esc(store.view()?.institution?.schoolName || '')}</p>
-      ${studentLoginBox()}
+      <nav class="seg-tabs" aria-label="ประเภทผู้ใช้"><a href="#/login" class="${staff ? '' : 'active'}">${icon('graduation')}<span>นักเรียน นักศึกษา</span></a><a href="#/login/staff" class="${staff ? 'active' : ''}">${icon('shield')}<span>บุคลากร</span></a></nav>
+      ${staff ? '' : studentLoginHtml({ staffLink: false })}
+      <div class="staff-login" ${staff ? '' : 'hidden'}>
       ${accounts.length ? `<div class="acct-label">เลือกบัญชีเจ้าหน้าที่</div>
         <div class="acct-list">${[...accounts].sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9)).map((a) => `<button type="button" class="acct" data-user="${esc(a.username)}">
           <span class="acct-ic ${a.role}">${icon(a.role === 'admin' ? 'shield' : 'megaphone')}</span><span class="acct-text"><b>${esc(a.name)}</b><small>${esc(ROLES[a.role]?.label || '')}</small></span>${icon('arrowRight')}</button>`).join('')}</div>
@@ -69,11 +72,13 @@ export const login = {
           <button class="btn ${ready ? 'ghost' : 'primary'} block">${icon('key')} เข้าสู่ระบบด้วย Token</button>
         </form>
       </details>
+      </div>
     </div></div>`;
   },
   mount(el) {
     const go = () => { location.hash = store.isStudent ? '#/my' : '#/admin'; };
     mountStudentLogin(el, go);
+    if (!$('#pwForm', el) || $('.staff-login', el).hidden) return;
     const un = $('#un', el); const pw = $('#pw', el);
     $$('[data-user]', el).forEach((b) => (b.onclick = () => {
       $$('[data-user]', el).forEach((x) => x.classList.toggle('active', x === b));
@@ -98,16 +103,7 @@ export const login = {
   },
 };
 
-// ----- นักเรียน นักศึกษา: สแกน QR Code บัตรนักศึกษา (บัตรเดียวกับระบบคนดีศรีท่าหลวง) -----
-function studentLoginBox() {
-  const on = !!store.relayUrl();
-  return `<section class="stu-login">
-    <div class="stu-head"><span class="stu-ic">${icon('qr')}</span><div><b>นักเรียน นักศึกษา</b><small>สแกน QR Code บัตรนักศึกษา (ใช้บัตรใบเดียวกับระบบคนดีศรีท่าหลวง) เพื่อเข้าสู่ระบบทุนการศึกษา — ดูทุนที่ได้รับและสมัครทุน</small></div></div>
-    <button type="button" class="btn primary block lg" id="qrLoginBtn" data-scan ${on ? '' : 'disabled'}>${icon('qr')} สแกน QR Code บัตรนักศึกษา</button>    ${on ? '' : `<p class="hint">${icon('alert')} ระบบสำหรับนักศึกษายังไม่เปิดใช้งาน — ผู้ดูแลระบบต้องเชื่อมต่อ Relay ก่อน</p>`}
-  </section>
-  <div class="or"><span>บุคลากร / ผู้ดูแลระบบ</span></div>`;
-}
-function mountStudentLogin() { warmScanner(); }
+
 
 // ตั้งรหัสผ่านเข้าสู่ระบบ (สร้างกุญแจ) ให้ผู้ดูแลระบบ / หัวหน้างานครูที่ปรึกษาและการแนะแนว
 export function passwordSetup(userId) {
