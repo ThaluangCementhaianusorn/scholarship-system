@@ -49,27 +49,24 @@ export function bindPrintGuide(root) {
   }));
 }
 
-/** แสดงขั้นตอนการพิมพ์ผ่านมือถือก่อนพิมพ์ (เฉพาะมือถือ/แท็บเล็ต ยกเว้นเลือก "ไม่ต้องแสดงอีก") */
-export function beforePrint(doPrint, { force = false } = {}) {
-  let skip = false;
-  try { skip = localStorage.getItem(SKIP_KEY) === '1'; } catch {}
-  if (!force && (!isTouch() || skip)) { doPrint(); return; }
+/** ป๊อปอัพขั้นตอนเชื่อมต่อเครื่องพิมพ์ Canon TS307 + Serial Number — แสดงก่อนพิมพ์ทุกครั้ง ทุกอุปกรณ์ ทุกเอกสาร */
+let guideOpen = false;
+export function beforePrint(doPrint) {
+  if (guideOpen) return;
+  guideOpen = true;
+  try { localStorage.removeItem(SKIP_KEY); } catch {} // ล้างค่า "ไม่ต้องแสดงอีก" ของเวอร์ชันก่อน
   modal({
-    title: 'สั่งพิมพ์ผ่านมือถือ', size: 'md',
-    body: `<p class="muted">เชื่อมต่อเครื่องพิมพ์ ${esc(PRINTER.model)} ผ่าน Wi-Fi สำหรับมือถือและแท็บเล็ต (iOS / Android) ก่อนสั่งพิมพ์</p>${printGuideHtml()}
-      <label class="switch inline pg-skip"><input type="checkbox" id="pgSkip"><span>เชื่อมต่อแล้ว ไม่ต้องแสดงขั้นตอนนี้อีก</span></label>`,
-    actions: `<button class="btn ghost" data-close>ยกเลิก</button><button class="btn primary lg" data-go>${icon('printer')} พิมพ์เลย</button>`,
+    title: 'ก่อนสั่งพิมพ์ · เชื่อมต่อเครื่องพิมพ์', size: 'md',
+    body: `<div class="notice tone-info pg-alert">${icon('printer')}<div><b>สั่งพิมพ์ผ่านมือถือ / แท็บเล็ต (iOS / Android)</b><p>เชื่อมต่อเครื่องพิมพ์ ${esc(PRINTER.model)} (${esc(PRINTER.room)}) ผ่าน Wi-Fi ตามขั้นตอนด้านล่างก่อน แล้วกด <b>“พิมพ์เลย”</b></p></div></div>${printGuideHtml()}`,
+    actions: `<button class="btn ghost" data-close>ยกเลิก</button><button class="btn primary lg" data-go>${icon('printer')} เชื่อมต่อแล้ว · พิมพ์เลย</button>`,
     onMount(m, api) {
       bindPrintGuide(m);
-      $('[data-go]', m).onclick = () => {
-        try { if ($('#pgSkip', m).checked) localStorage.setItem(SKIP_KEY, '1'); } catch {}
-        api.close();
-        doPrint();
-      };
+      const done = () => { guideOpen = false; window.removeEventListener('modalclosed', done); };
+      window.addEventListener('modalclosed', done);
+      $('[data-go]', m).onclick = () => { api.close(); doPrint(); };
     },
   });
 }
-export const resetPrintGuide = () => { try { localStorage.removeItem(SKIP_KEY); } catch {} };
 
 // ---------------- ติดตั้งแอปพลิเคชัน (PWA) ----------------
 let deferred = null;

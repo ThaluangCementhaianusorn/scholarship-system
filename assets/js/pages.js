@@ -7,7 +7,7 @@ import { store } from './store.js';
 import { CONFIG } from './config.js';
 import { warmScanner, closeScanner } from './qrscan.js';
 import { studentLoginHtml, mountStudentLogin } from './studentlogin.js';
-import { printGuideHtml, bindPrintGuide, resetPrintGuide, isTouch, isStandalone, onInstallChange, loadQrLib, qrSvg, qrLoginUrl, studentCardHtml, printStudentCards, PRINTER } from './mobile.js';
+import { printGuideHtml, bindPrintGuide, isTouch, isStandalone, onInstallChange, loadQrLib, qrSvg, qrLoginUrl, studentCardHtml, printStudentCards, PRINTER } from './mobile.js';
 
 const deptOpts = (v) => v.departments.map((d) => ({ value: d.id, label: d.name }));
 const deptName = (v, id) => v.departments.find((d) => d.id === id)?.name || '-';
@@ -888,8 +888,7 @@ export const printHelp = {
       <div class="stack">
         <article class="card"><h3>${icon('file')} เอกสารที่สั่งพิมพ์ได้</h3>
           <ul class="doc-list">${docs.map(([t, d, h, ic]) => `<li><a href="${h}"><span class="dl-ic">${icon(ic)}</span><div><b>${t}</b><small>${d}</small></div>${icon('arrowRight')}</a></li>`).join('')}</ul>
-          <p class="muted small">เมื่อกดพิมพ์บนมือถือ ระบบจะแสดงขั้นตอนเชื่อมต่อเครื่องพิมพ์ให้ก่อนทุกครั้ง</p>
-          <button type="button" class="btn ghost sm" id="pgReset">${icon('refresh')} แสดงขั้นตอนก่อนพิมพ์อีกครั้ง</button></article>
+          <p class="muted small">ทุกครั้งที่กดพิมพ์ ระบบจะแสดงป๊อปอัพขั้นตอนเชื่อมต่อ Canon TS307 และ Serial Number ให้ก่อนพิมพ์</p></article>
         <article class="card inst-card"><h3>${icon('download')} ติดตั้งแอปพลิเคชัน</h3>
           <p class="muted">ติดตั้ง TL Scholarship ไว้บนหน้าจอโฮมของมือถือ/แท็บเล็ต เปิดใช้งานได้เร็วเหมือนแอปทั่วไป</p>
           <button type="button" class="btn primary block lg" data-install ${isStandalone() ? 'disabled' : ''}>${icon('download')} ${isStandalone() ? 'ติดตั้งแล้ว' : 'ติดตั้งแอปบนมือถือ'}</button></article>
@@ -898,7 +897,6 @@ export const printHelp = {
   },
   mount(el) {
     bindPrintGuide(el);
-    $('#pgReset', el).onclick = () => { resetPrintGuide(); toast('จะแสดงขั้นตอนเชื่อมต่อเครื่องพิมพ์ก่อนพิมพ์ทุกครั้ง'); };
   },
 };
 

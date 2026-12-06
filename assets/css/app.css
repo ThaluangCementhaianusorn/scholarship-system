@@ -1183,3 +1183,4 @@ h3 { font-size: 1.1rem; }
 .sec-tools .select-pill { background-color: var(--surface); color: var(--ink); border-color: var(--line-strong); min-width: 170px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8886' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 @media (max-width: 640px) { .sec-tools { display: grid; grid-template-columns: 1fr 1fr; } .sec-tools .btn { grid-column: 1 / -1; } .sec-tools .select-pill { min-width: 0; } }
 .sec-tools .select-pill { padding-right: 38px; background-position: right 14px center; background-repeat: no-repeat; }
+.pg-alert { margin-bottom: 14px; }
