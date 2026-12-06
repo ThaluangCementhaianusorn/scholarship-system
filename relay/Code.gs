@@ -98,9 +98,18 @@ function maskName(full) {
 }
 
 function todayISO() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); }
+// วันที่ที่บันทึกเป็นปี พ.ศ. (เช่น 2569-12-30 จากการพิมพ์ปี พ.ศ. ในช่องปฏิทิน) → แปลงเป็น ค.ศ. (2026-12-30)
+function normDate(v) {
+  const m = /^(\d{4})(-\d{2}-\d{2}.*)$/.exec(String(v || '').trim());
+  if (!m) return v || '';
+  const y = Number(m[1]);
+  return y > 2400 ? `${y - 543}${m[2]}` : m[0];
+}
+const DATE_FIELDS = ['openDate', 'deadline', 'date'];
 function isOpen(s, today) {
   today = today || todayISO();
-  return s.status === 'open' && (!s.openDate || s.openDate <= today) && (!s.deadline || s.deadline >= today);
+  const open = normDate(s.openDate); const dl = normDate(s.deadline);
+  return s.status === 'open' && (!open || open <= today) && (!dl || dl >= today);
 }
 
 function eligibility(s, st) {
@@ -404,6 +413,7 @@ function applyOp(db, user, op, ctx) {
       if (!can(user, p.collection)) deny();
       const list = db[p.collection];
       const item = Object.assign({}, p.item);
+      DATE_FIELDS.forEach((k) => { if (item[k]) item[k] = normDate(item[k]); }); // ปี พ.ศ. → ค.ศ.
       if (p.collection === 'announcements') item.author = item.author || (user ? user.name : '');
       if (p.collection === 'academicYears') item.year = str(item.year, 4);
       const i = item.id ? list.findIndex((x) => x.id === item.id) : -1;

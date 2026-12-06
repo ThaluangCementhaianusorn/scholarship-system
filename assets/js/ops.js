@@ -1,7 +1,7 @@
 // การแก้ไขฐานข้อมูล + ตรวจสิทธิ์ตามบทบาท
 // ไฟล์นี้ถูกใช้ทั้งในเบราว์เซอร์ (ผู้ดูแลที่ใช้ GitHub Token) และใน Relay (Google Apps Script)
 // เพื่อให้กฎสิทธิ์ถูกบังคับใช้ฝั่งเซิร์ฟเวอร์เสมอ
-import { STATUS, STAGES, ROLES, DIVISIONS, DEFAULT_CATEGORIES, isOpen } from './model.js';
+import { STATUS, STAGES, ROLES, DIVISIONS, DEFAULT_CATEGORIES, isOpen, normDate, DATE_FIELDS } from './model.js';
 
 const COLLECTIONS = {
   announcements: { roles: ['guidance'], prefix: 'ann' },
@@ -158,6 +158,7 @@ export function applyOp(db, user, op, ctx) {
       if (!can(user, p.collection)) deny();
       const list = db[p.collection];
       const item = Object.assign({}, p.item);
+      DATE_FIELDS.forEach((k) => { if (item[k]) item[k] = normDate(item[k]); }); // ปี พ.ศ. → ค.ศ.
       if (p.collection === 'announcements') item.author = item.author || (user ? user.name : '');
       if (p.collection === 'academicYears') item.year = str(item.year, 4);
       const i = item.id ? list.findIndex((x) => x.id === item.id) : -1;

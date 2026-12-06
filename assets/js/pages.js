@@ -1,6 +1,6 @@
 // หน้าสาธารณะ: แดชบอร์ด, ทุน, ประกาศ, แหล่งทุน, ผู้รับทุน, QR, สมัครทุน, ติดตามสถานะ, ใบสมัครของฉัน, บัญชีของฉัน
 import { $, $$, esc, num, baht, thDate, thDateTime, daysLeft, fileSize, icon, badge, toast, modal, confirmBox, empty, field, qrDataUrl, applyUrl, signaturePad } from './ui.js';
-import { LEVELS, CLASS_YEARS, TYPES, STATUS, STAGES, ROLES, SCHOLARSHIP_STATUS, PREFIXES, stats, years, isOpen, eligibility } from './model.js';
+import { LEVELS, CLASS_YEARS, TYPES, STATUS, STAGES, ROLES, SCHOLARSHIP_STATUS, PREFIXES, stats, years, isOpen, eligibility, normDate } from './model.js';
 import { yearlyStacked, rankBars } from './charts.js';
 import { printApplication, printReport, printScholarshipPoster } from './print.js';
 import { store } from './store.js';
@@ -33,8 +33,8 @@ export const dashboard = {
     if (dash.year === null) dash.year = years(v).includes(String(v.institution?.academicYear)) ? String(v.institution.academicYear) : '';
     const s = stats(v, dash.year, { categoryId: dash.cat });
     const extPct = s.total ? Math.round((s.extAmount / s.total) * 100) : 0;
-    const open = v.scholarships.filter((x) => isOpen(x)).sort((a, b) => (a.deadline || '').localeCompare(b.deadline || ''));
-    const ann = [...v.announcements].sort((a, b) => (b.pinned - a.pinned) || (b.date || '').localeCompare(a.date || '')).slice(0, 3);
+    const open = v.scholarships.filter((x) => isOpen(x)).sort((a, b) => normDate(a.deadline).localeCompare(normDate(b.deadline)));
+    const ann = [...v.announcements].filter((a) => !a.draft).sort((a, b) => (b.pinned - a.pinned) || normDate(b.date).localeCompare(normDate(a.date))).slice(0, 3);
     const lvlTotal = s.byLevel.reduce((t, l) => t + l.count, 0) || 1;
     const off = (v.officials || {})[dash.year || v.institution?.academicYear];
     const catMax = Math.max(1, ...s.byCategory.map((c) => c.amount));
@@ -318,7 +318,7 @@ export const scholarships = {
   title: 'ทุนการศึกษา', live: true,
   render(v) {
     return `<header class="page-head"><div><h1>ทุนการศึกษา</h1><p>ค้นหาทุนที่เหมาะกับคุณ ตรวจสอบคุณสมบัติ และยื่นสมัครออนไลน์พร้อมแนบเอกสาร</p></div>
-      <div class="head-actions"><a class="btn ghost" href="#/qr">${icon('qr')} QR Code สมัครทุน</a><a class="btn ghost" href="#/track">${icon('search')} ติดตามสถานะ</a></div></header>
+      <div class="head-actions">${liveChip()}<a class="btn ghost" href="#/qr">${icon('qr')} QR Code สมัครทุน</a><a class="btn ghost" href="#/track">${icon('search')} ติดตามสถานะ</a></div></header>
     <div class="filters">
       <label class="search">${icon('search')}<input id="q" type="search" placeholder="ค้นหาชื่อทุน หรือหน่วยงาน" value="${esc(sf.q)}"></label>
       ${yearSelect(v, sf.year, 'fYear')}
@@ -340,7 +340,7 @@ export const scholarships = {
         (!sf.level || !s.levels?.length || s.levels.includes(sf.level)) &&
         (!sf.dept || !s.departments?.length || s.departments.includes(sf.dept)) &&
         (!sf.status || (sf.status === 'open' ? isOpen(s) : !isOpen(s))))
-        .sort((a, b) => isOpen(b) - isOpen(a) || String(b.year).localeCompare(String(a.year)) || (a.deadline || '').localeCompare(b.deadline || ''));
+        .sort((a, b) => isOpen(b) - isOpen(a) || String(b.year).localeCompare(String(a.year)) || normDate(a.deadline).localeCompare(normDate(b.deadline)));
       $('#schList', el).innerHTML = list.map((s) => schCard(v, s)).join('') || empty('ไม่พบทุนที่ตรงกับเงื่อนไข');
       $$('[data-detail]', el).forEach((b) => (b.onclick = () => schDetail(v, b.dataset.detail)));
     };
@@ -434,14 +434,31 @@ export const qr = {
 };
 
 // ======================= ANNOUNCEMENTS =======================
+// ประกาศที่ไม่ได้เลือก "เชื่อมกับทุน" → จับคู่กับทุนที่ชื่อตรงกัน (เช่น ประกาศ "กสศ. เปิดรับ...โครงการทุนนวัตกรรม..." ↔ ทุน "โครงการทุนนวัตกรรม...")
+const titleKey = (t) => String(t || '').replace(/^(โครงการ|ทุนการศึกษา|ทุน)/, '').replace(/[\s"“”'()\-–—]/g, '');
+function matchScholarship(v, a) {
+  const at = titleKey(a.title);
+  if (!at) return null;
+  return v.scholarships.filter((x) => { const k = titleKey(x.title); return k.length >= 8 && at.includes(k); })
+    .sort((x, y) => isOpen(y) - isOpen(x) || String(y.year).localeCompare(String(x.year)))[0] || null;
+}
+// ป้าย "เรียลไทม์" — ข้อมูลอัปเดตอัตโนมัติทุก 30 วินาที
+const liveChip = () => `<span class="live-chip" title="อัปเดตอัตโนมัติทุก 30 วินาที"><i></i>เรียลไทม์${store.lastSync ? ` · ${new Date(store.lastSync).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.` : ''}</span>`;
+
 export const announcements = {
   title: 'ประกาศประชาสัมพันธ์', live: true,
   render(v) {
-    const list = [...v.announcements].sort((a, b) => (b.pinned - a.pinned) || (b.date || '').localeCompare(a.date || ''));
+    const list = [...v.announcements].filter((a) => !a.draft).sort((a, b) => (b.pinned - a.pinned) || normDate(b.date).localeCompare(normDate(a.date)));
+    const open = v.scholarships.filter((x) => isOpen(x)).sort((a, b) => normDate(a.deadline).localeCompare(normDate(b.deadline)));
     return `<header class="page-head"><div><h1>ประกาศประชาสัมพันธ์ทุนการศึกษา</h1><p>ข่าวสารทุนการศึกษาจากหน่วยงานภายในและภายนอกสถานศึกษา</p></div>
-      ${store.can('post') ? `<a class="btn primary" href="#/admin/announcements">${icon('plus')} โพสต์ประกาศ</a>` : ''}</header>
+      <div class="head-actions">${liveChip()}${store.can('post') ? `<a class="btn primary" href="#/admin/announcements">${icon('plus')} โพสต์ประกาศ</a>` : ''}</div></header>
+    ${open.length ? `<section class="ann-open"><header class="sec-head slim"><div><h2>${icon('filePlus')} ทุนที่เปิดรับสมัครขณะนี้ <span class="pill">${num(open.length)}</span></h2></div><a class="link" href="#/scholarships">ดูทุนทั้งหมด ${icon('arrowRight')}</a></header>
+      <div class="ann-open-list">${open.map((x) => { const d = daysLeft(x.deadline); return `<article class="ao-item">
+        <div class="ao-main"><b>${esc(x.title)}</b><small>${icon('building')} ${esc(sponsor(v, x.sponsorId).name || '-')} · <b>${num(x.amount)}</b> บาท/ทุน · ${num(x.quota)} ทุน</small>
+          <small class="ao-dl${d !== null && d <= 7 ? ' soon' : ''}">${icon('clock')} ปิดรับ ${thDate(x.deadline, { day: 'numeric', month: 'long', year: 'numeric' })}${d !== null ? ` (${d <= 0 ? 'วันสุดท้าย' : `เหลือ ${d} วัน`})` : ''}</small></div>
+        <div class="ao-act"><button class="btn ghost" data-detail="${esc(x.id)}">${icon('eye')} รายละเอียด</button><a class="btn primary" href="#/apply/${esc(x.id)}">${icon('send')} สมัครทุนนี้</a></div></article>`; }).join('')}</div></section>` : ''}
     <div class="ann-list">${list.map((a) => {
-      const s = v.scholarships.find((x) => x.id === a.scholarshipId);
+      const s = v.scholarships.find((x) => x.id === a.scholarshipId) || matchScholarship(v, a);
       const sp = sponsor(v, a.sponsorId || s?.sponsorId);
       const poster = a.poster || s?.poster;
       return `<article class="card ann ${a.pinned ? 'pinned' : ''} ${poster ? 'with-poster' : ''}">
@@ -451,7 +468,7 @@ export const announcements = {
         <h3>${esc(a.title)}</h3>
         ${sp.name ? `<p class="sch-sponsor">${icon('building')} ${esc(sp.name)}</p>` : ''}
         <p class="ann-body">${esc(a.body).replace(/\n/g, '<br>')}</p>
-        <div class="ann-actions">${s ? `<button class="btn ghost sm" data-detail="${esc(s.id)}">${icon('eye')} รายละเอียดทุน</button>${isOpen(s) ? `<a class="btn primary sm" href="#/apply/${esc(s.id)}">${icon('send')} สมัคร</a>` : ''}` : ''}${a.link ? `<a class="btn ghost sm" href="${esc(a.link)}" target="_blank" rel="noopener">${icon('link')} ลิงก์ที่เกี่ยวข้อง</a>` : ''}</div>
+        <div class="ann-actions">${s ? `<button class="btn ghost sm" data-detail="${esc(s.id)}">${icon('eye')} รายละเอียดทุน</button>${isOpen(s) ? `<a class="btn primary sm" href="#/apply/${esc(s.id)}">${icon('send')} สมัครทุนนี้</a>${badge(`ปิดรับ ${thDate(s.deadline)}`, 'good', 'clock')}` : badge('ปิดรับสมัครแล้ว', 'neutral')}` : ''}${a.link ? `<a class="btn ghost sm" href="${esc(a.link)}" target="_blank" rel="noopener">${icon('link')} ลิงก์ที่เกี่ยวข้อง</a>` : ''}</div>
         </div></article>`;
     }).join('') || empty('ยังไม่มีประกาศ', 'megaphone')}</div>`;
   },

@@ -1,3 +1,4 @@
+import { normDate } from './model.js';
 // ชุดเครื่องมือ UI: escape, รูปแบบตัวเลข/วันที่, ไอคอน, modal, toast, ฟอร์ม
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -12,13 +13,14 @@ export const shortBaht = (n) => {
 };
 export function thDate(iso, opts = { day: 'numeric', month: 'short', year: 'numeric' }) {
   if (!iso) return '-';
+  iso = normDate(iso);
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
   return isNaN(d) ? esc(iso) : d.toLocaleDateString('th-TH', opts);
 }
 export const thDateTime = (iso) => (iso ? new Date(iso).toLocaleString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-');
 export function daysLeft(iso) {
   if (!iso) return null;
-  const d = new Date(`${iso}T23:59:59`) - new Date();
+  const d = new Date(`${normDate(iso)}T23:59:59`) - new Date();
   return Math.ceil(d / 86400000);
 }
 export const fileSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -141,9 +143,10 @@ export function field(f, v) {
     case 'chips': input = `<div class="chips" id="${id}">${f.options.map((o) => `<label class="chip"><input type="checkbox" name="${f.name}" value="${esc(o.value)}" ${(v || []).includes(o.value) ? 'checked' : ''}><span>${esc(o.label)}</span></label>`).join('')}</div>`; break;
     case 'image': input = `<div class="img-field"><input type="hidden" name="${f.name}" value="${esc(v)}"><div class="img-prev">${v ? `<img src="${esc(v)}" alt="">` : icon('image')}</div><div class="img-actions"><label class="btn ghost sm">${icon('upload')} เลือกรูปภาพ<input type="file" accept="image/png,image/jpeg,image/webp" hidden></label><button type="button" class="btn ghost sm" data-clear ${v ? '' : 'hidden'}>${icon('trash')} ลบรูป</button><small class="hint">${esc(f.hint || 'JPG/PNG ระบบจะย่อขนาดให้อัตโนมัติ')}</small></div></div>`; f = { ...f, hint: '' }; break;
     case 'checkbox': input = `<label class="switch"><input type="checkbox" id="${id}" name="${f.name}" ${v ? 'checked' : ''}><span>${esc(f.text || '')}</span></label>`; break;
-    default: input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(v)}" ${req} ${ph} ${f.step ? `step="${f.step}"` : ''} ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.max !== undefined ? `max="${f.max}"` : ''} ${f.pattern ? `pattern="${f.pattern}"` : ''} ${f.inputmode ? `inputmode="${f.inputmode}"` : ''}>`;
+    default: input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.type === 'date' ? normDate(v) : v)}" ${req} ${ph} ${f.step ? `step="${f.step}"` : ''} ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.max !== undefined ? `max="${f.max}"` : ''} ${f.pattern ? `pattern="${f.pattern}"` : ''} ${f.inputmode ? `inputmode="${f.inputmode}"` : ''}>`;
   }
-  return `<div class="field ${f.span ? `span-${f.span}` : ''}"><label for="${id}">${esc(f.label)}${f.required ? ' <b class="req">*</b>' : ''}</label>${input}${f.hint ? `<small class="hint">${esc(f.hint)}</small>` : ''}</div>`;
+  const dateTh = f.type === 'date' ? `<small class="hint date-th" data-date-th>${v ? `= ${thDate(v, { day: 'numeric', month: 'long', year: 'numeric' })}` : 'เลือกวันจากปฏิทิน (ถ้าพิมพ์ปี พ.ศ. ระบบจะแปลงให้อัตโนมัติ)'}</small>` : '';
+  return `<div class="field ${f.span ? `span-${f.span}` : ''}"><label for="${id}">${esc(f.label)}${f.required ? ' <b class="req">*</b>' : ''}</label>${input}${dateTh}${f.hint ? `<small class="hint">${esc(f.hint)}</small>` : ''}</div>`;
 }
 export const formGrid = (fields, obj = {}) => `<div class="form-grid">${fields.map((f) => field(f, obj[f.name])).join('')}</div>`;
 export function readForm(form, fields) {
@@ -153,6 +156,7 @@ export function readForm(form, fields) {
     else if (f.type === 'checkbox') out[f.name] = form.elements[f.name].checked;
     else if (f.type === 'lines') out[f.name] = form.elements[f.name].value.split('\n').map((s) => s.trim()).filter(Boolean);
     else if (f.type === 'number') out[f.name] = form.elements[f.name].value === '' ? '' : Number(form.elements[f.name].value);
+    else if (f.type === 'date') out[f.name] = normDate(form.elements[f.name].value.trim());
     else out[f.name] = form.elements[f.name].value.trim();
   }
   return out;
@@ -215,4 +219,16 @@ export function signaturePad(canvas) {
 
 export function empty(text, ic = 'search') {
   return `<div class="empty">${icon(ic)}<p>${esc(text)}</p></div>`;
+}
+
+// ช่องวันที่ทุกช่อง: ปี พ.ศ. → ค.ศ. อัตโนมัติ และแสดงวันที่แบบไทยใต้ช่อง
+if (typeof document !== 'undefined') {
+  document.addEventListener('change', (e) => {
+    const i = e.target;
+    if (!(i instanceof HTMLInputElement) || i.type !== 'date' || !i.value) return;
+    const fixed = normDate(i.value);
+    if (fixed !== i.value) { i.value = fixed; toast('แปลงปี พ.ศ. เป็น ค.ศ. ให้แล้ว (ช่องปฏิทินใช้ปี ค.ศ.)', 'warning'); }
+    const th = i.closest('.field')?.querySelector('[data-date-th]');
+    if (th) th.textContent = '= ' + thDate(i.value, { day: 'numeric', month: 'long', year: 'numeric' });
+  });
 }

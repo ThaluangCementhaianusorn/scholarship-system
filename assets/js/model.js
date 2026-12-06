@@ -72,9 +72,18 @@ export function maskName(full) {
 }
 
 export function todayISO() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); }
+// วันที่ที่บันทึกเป็นปี พ.ศ. (เช่น 2569-12-30 จากการพิมพ์ปี พ.ศ. ในช่องปฏิทิน) → แปลงเป็น ค.ศ. (2026-12-30)
+export function normDate(v) {
+  const m = /^(\d{4})(-\d{2}-\d{2}.*)$/.exec(String(v || '').trim());
+  if (!m) return v || '';
+  const y = Number(m[1]);
+  return y > 2400 ? `${y - 543}${m[2]}` : m[0];
+}
+export const DATE_FIELDS = ['openDate', 'deadline', 'date'];
 export function isOpen(s, today) {
   today = today || todayISO();
-  return s.status === 'open' && (!s.openDate || s.openDate <= today) && (!s.deadline || s.deadline >= today);
+  const open = normDate(s.openDate); const dl = normDate(s.deadline);
+  return s.status === 'open' && (!open || open <= today) && (!dl || dl >= today);
 }
 
 export function eligibility(s, st) {
