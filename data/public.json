@@ -1,6 +1,6 @@
 {
  "meta": {
-  "updatedAt": "2026-12-06T07:14:32.681Z",
+  "updatedAt": "2026-12-06T07:15:47.302Z",
   "schema": 2
  },
  "institution": {
@@ -1381,7 +1381,7 @@
    "updatedAt": "2026-12-02T11:29:52.273Z"
   },
   {
-   "author": "ผู้ดูแลระบบ",
+   "author": "ผู้ดูแลระบบ2",
    "src": "import-2569",
    "createdAt": "2026-12-02T07:21:31.530Z",
    "id": "ann69_eef",
@@ -1393,9 +1393,9 @@
    "link": "https://www.eef.or.th/notice/career-capital-1126/",
    "body": "กองทุนเพื่อความเสมอภาคทางการศึกษา (กสศ.) ขอเชิญชวนสถานศึกษาทุกสังกัดที่เปิดสอนระดับ ปวช. ต่อเนื่องถึง ปวส. ระดับ ปวส. หรืออนุปริญญา รวมถึงหลักสูตรประกาศนียบัตรผู้ช่วยพยาบาลและผู้ช่วยทันตแพทย์ ตลอดจนสถานศึกษาสังกัดกระทรวงสาธารณสุขที่เปิดสอนสาขาปฏิบัติการฉุกเฉินการแพทย์ ร่วมยื่นข้อเสนอโครงการทุนนวัตกรรมสายอาชีพชั้นสูง ปี 2570 เพื่อสร้างโอกาสให้เยาวชนที่ขาดแคลนทุนทรัพย์หรือมีข้อจำกัดในการเข้าถึงโอกาสทางการศึกษา ได้เรียนต่อสายอาชีพ พัฒนาทักษะตามความถนัด และมีงานทำ\n\n📅 เปิดรับข้อเสนอผ่านระบบออนไลน์ วันที่ 25 พฤศจิกายน – 16 ธันวาคม 2569\n\n🔗 อ่านประกาศ หลักเกณฑ์ และรายละเอียดการยื่นข้อเสนอโครงการได้ที่ https://www.eef.or.th/notice/career-capital-1126/",
    "scholarshipId": "",
-   "poster": "https://raw.githubusercontent.com/ThaluangCementhaianusorn/scholarship-system/main/uploads/posters/pos_mx5t4bczuynf.jpg",
+   "poster": "https://raw.githubusercontent.com/ThaluangCementhaianusorn/scholarship-system/main/uploads/posters/pos_mxbibw42vash.jpg",
    "draft": false,
-   "updatedAt": "2026-12-02T07:31:12.037Z"
+   "updatedAt": "2026-12-06T07:15:47.302Z"
   },
   {
    "author": "ผู้ดูแลระบบ2",
