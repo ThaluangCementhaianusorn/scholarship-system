@@ -1,6 +1,6 @@
 {
  "meta": {
-  "updatedAt": "2026-12-02T11:41:52.750Z",
+  "updatedAt": "2026-12-06T06:45:07.231Z",
   "schema": 2
  },
  "institution": {
@@ -3445,6 +3445,15 @@
    "salt": "WETK0px0H2IdNjaxa1rLWg==",
    "iv": "DSeisaq6hPSD0P1u",
    "data": "LeIopDeQcsxORqPJoV38AJUuV2r9mbdubK+j3f7lcLp5ugrYpQ5e3+cUJmvEMmrDz4gEgU317z025n/1bkpQNEq+LH5axUI+jRGvCflwe3U8wdjfNZHaewE9Ag5B1Go3bYd6Dpk7MA/5aRZj0V0jalUi47ckf3492zZR9x2ZRw+c1TUVvwHp8DU=",
+   "iter": 600000
+  },
+  {
+   "username": "admin2",
+   "name": "ผู้ดูแลระบบ2",
+   "role": "admin",
+   "salt": "d1n7BcBgQtZSIgj17CnH8w==",
+   "iv": "M81dZ3znkGBTEdcx",
+   "data": "hbipOKKVlWK+lnlhTarX5HUEZ9XI/qmFS6iiO2tOkUQtYH+j20eIQ1MQOIMyZr/3jKgwKqrn6Y055mm/yXwdeCfiZUsXmvRoR4t5wEfgvs6c9LiloC37UWM+gpNmG/cK2rkgpwS2SNfJoRRfCpYDVBc47b3toIWLXllMtUmGjWm159onRxFQydvU8a1Um9s=",
    "iter": 600000
   }
  ]
