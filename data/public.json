@@ -1,6 +1,6 @@
 {
  "meta": {
-  "updatedAt": "2026-12-07T07:18:02.619Z",
+  "updatedAt": "2026-12-07T07:19:21.017Z",
   "schema": 2
  },
  "institution": {
@@ -1373,7 +1373,7 @@
    "minGpa": 3.5,
    "openDate": "2026-11-25",
    "deadline": "2026-12-30",
-   "maxIncome": 5000,
+   "maxIncome": 9000,
    "levels": [
     "ปวช.",
     "ปวส."
@@ -1404,7 +1404,7 @@
    ],
    "id": "sch_mxbiiyywryge",
    "createdAt": "2026-12-06T07:21:13.351Z",
-   "updatedAt": "2026-12-07T07:18:02.619Z",
+   "updatedAt": "2026-12-07T07:19:21.017Z",
    "applicants": 0,
    "approved": 0
   }
