@@ -1,6 +1,6 @@
 {
  "meta": {
-  "updatedAt": "2026-12-07T07:19:38.896Z",
+  "updatedAt": "2026-12-07T07:23:39.454Z",
   "schema": 2
  },
  "institution": {
@@ -1405,7 +1405,7 @@
    "id": "sch_mxbiiyywryge",
    "createdAt": "2026-12-06T07:21:13.351Z",
    "updatedAt": "2026-12-07T07:19:38.896Z",
-   "applicants": 0,
+   "applicants": 1,
    "approved": 0
   }
  ],
