@@ -1,6 +1,6 @@
 {
  "meta": {
-  "updatedAt": "2026-12-07T07:17:30.782Z",
+  "updatedAt": "2026-12-07T07:18:02.619Z",
   "schema": 2
  },
  "institution": {
@@ -1381,10 +1381,12 @@
    "departments": [
     "d03",
     "d04",
+    "d05",
     "d06",
     "d07",
     "d08",
     "d09",
+    "d10",
     "d12",
     "d13",
     "d14",
@@ -1402,7 +1404,7 @@
    ],
    "id": "sch_mxbiiyywryge",
    "createdAt": "2026-12-06T07:21:13.351Z",
-   "updatedAt": "2026-12-07T07:17:30.781Z",
+   "updatedAt": "2026-12-07T07:18:02.619Z",
    "applicants": 0,
    "approved": 0
   }
